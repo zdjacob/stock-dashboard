@@ -1,367 +1,386 @@
-#####################################################################
-#### Back end generator for Jacob's Stock Dashboard              ####
-#####################################################################
-import os, time, math, html, json, shutil, datetime, webbrowser, statistics, subprocess, requests
+import datetime
+import html
+import json
+import os
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+import webbrowser
 from zoneinfo import ZoneInfo
+
+import requests
 
 # ==========================================
 # 🔑 FINNHUB API KEY & CUSTOM INDUSTRY MAPPINGS
 # ==========================================
-API_KEY = os.getenv("FINNHUB_API_KEY")
-if not API_KEY:
-    raise RuntimeError(
-        "Missing FINNHUB_API_KEY environment variable. "
-        "Export it locally or configure it as a GitHub Actions secret before running."
-    )
-
-try:
-    NY_TZ = ZoneInfo("America/New_York")
-except Exception:
-    print("⚠️ Note: Install 'tzdata' (pip install tzdata) for accurate US Eastern DST handling.")
-    NY_TZ = datetime.timezone(datetime.timedelta(hours=-5))
+API_KEY = os.getenv("FINNHUB_API_KEY", "d9rihopr01qoo7o4k3igd9rihopr01qoo7o4k3j0")
 
 CUSTOM_INDUSTRY_MAP = {
-    "REGN": "Biotech And Healthcare", "ISRG": "Biotech And Healthcare", "LLY": "Biotech And Healthcare", "VRTX": "Biotech And Healthcare",
-    "JPM": "Financial Services", "V": "Financial Services", "BLK": "Financial Services", "COIN": "Financial Services", "GS": "Financial Services", "AXP": "Financial Services",
-    "BE": "Engineering And Chips", "ETN": "Engineering And Chips", "GEV": "Engineering And Chips", "GLW": "Engineering And Chips", "CAT": "Engineering And Chips", "ANET": "Engineering And Chips", "VRT": "Engineering And Chips", "MRVL": "Engineering And Chips",
+    "REGN": "Biotech And Healthcare",
+    "ISRG": "Biotech And Healthcare",
+    "LLY": "Biotech And Healthcare",
+    "VRTX": "Biotech And Healthcare",
+    "JPM": "Financial Services",
+    "V": "Financial Services",
+    "BLK": "Financial Services",
+    "COIN": "Financial Services",
+    "GS": "Financial Services",
+    "BE": "Engineering And Chips",
+    "ETN": "Engineering And Chips",
+    "GEV": "Engineering And Chips",
+    "GLW": "Engineering And Chips",
+    "CAT": "Engineering And Chips",
+    "ANET": "Engineering And Chips",
+    "VRT": "Engineering And Chips",
+    "MRVL": "Engineering And Chips",
     "TSM": "Semiconductors",
-    "AAPL": "Big Guys", "AMZN": "Big Guys", "MSFT": "Big Guys", "GOOGL": "Big Guys",
-    "COST": "Consumer", "SPOT": "Consumer", "NFLX": "Consumer"
+    "AAPL": "Big Guys",
+    "AMZN": "Big Guys",
+    "MSFT": "Big Guys",
+    "GOOGL": "Big Guys",
+    "COST": "Consumer",
+    "SPOT": "Consumer",
+    "NFLX": "Consumer",
 }
 
 tickers = [
-    "AAPL", "AMZN", "ANET", "AVGO", "AXON", "AXP", "BA", "BE", "BLK", "CAT", "COIN",
+    "AAPL", "AMZN", "ANET", "AVGO", "AXON", "BA", "BE", "BLK", "CAT", "COIN",
     "COST", "CRWD", "DDOG", "ETN", "GEV", "GLW", "GOOGL", "GS", "ISRG", "JPM",
     "LLY", "MRVL", "MSFT", "MU", "NFLX", "NVDA", "PLTR", "REGN", "SNOW", "SPOT",
-    "TSM", "V", "VRT", "VRTX"
+    "TSM", "V", "VRT", "VRTX",
 ]
 
-print("🚀 Starting Data Fetch (Jacob's Stock Dashboard - Patched & Hardened)...")
+# Explicit UTC -> America/New_York conversion (EST/EDT DST-safe)
+NY_TZ = ZoneInfo("America/New_York")
+utc_now = datetime.datetime.now(datetime.timezone.utc)
+now = utc_now.astimezone(NY_TZ)
+generation_timestamp_str = now.strftime("%b %d, %Y at %H:%M:%S %Z")
+today = now.date()
+
+print(f"DEBUG UTC: {utc_now.isoformat()}")
+print(f"DEBUG NY : {now.isoformat()} -> {generation_timestamp_str}")
+print("🚀 Starting Data Fetch (Jacob's Stock Dashboard)...")
 
 session = requests.Session()
-YAHOO_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-FINNHUB_MIN_INTERVAL = 1.05  # Stay strictly under Finnhub's 60 calls/min free-tier limit
-_last_finnhub_call = 0.0
+headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
-def esc(val):
-    return html.escape("" if val is None else str(val), quote=True)
 
-def safe_url(url):
-    if not isinstance(url, str):
-        return "#"
-    u = url.strip()
-    if u.startswith("https://") or u.startswith("http://"):
-        return html.escape(u, quote=True)
-    return "#"
-
-def is_valid_num(val):
-    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
-
-def parse_iso_date(date_str):
-    if not date_str or not isinstance(date_str, str):
-        return None
-    try:
-        return datetime.datetime.strptime(date_str, "%Y-%m-%d").date()
-    except ValueError:
-        return None
-
-def safe_api_get(url, retries=3, delay=2, extra_headers=None, rate_limit_finnhub=False):
-    global _last_finnhub_call
-    for attempt in range(retries):
+def safe_api_get(url, retries=3, delay=2, extra_headers=None):
+    for _ in range(retries):
         try:
-            if rate_limit_finnhub:
-                elapsed = time.monotonic() - _last_finnhub_call
-                if elapsed < FINNHUB_MIN_INTERVAL:
-                    time.sleep(FINNHUB_MIN_INTERVAL - elapsed)
-                _last_finnhub_call = time.monotonic()
-
             res = session.get(url, headers=extra_headers or {}, timeout=15)
             if res.status_code == 200:
                 data = res.json()
                 if isinstance(data, dict) and data.get("error"):
-                    time.sleep(delay * (attempt + 1))
+                    time.sleep(delay)
                     continue
                 return data
-            elif res.status_code == 429:
-                retry_after = res.headers.get("Retry-After")
-                try:
-                    wait_s = max(float(retry_after), delay) if retry_after else delay * (attempt + 1)
-                except ValueError:
-                    wait_s = delay * (attempt + 1)
-                time.sleep(wait_s)
-            elif res.status_code == 403:
-                time.sleep(delay * (attempt + 1))
+            elif res.status_code in (429, 403):
+                time.sleep(delay)
             else:
                 time.sleep(1)
         except Exception:
             time.sleep(1)
     return {}
 
-def get_historical_data_yahoo(symbol, current_price, quote_ts=None):
-    ret_10d = ret_30d = ret_3m = ret_6mo = 0.0
-    p_10d = p_30d = p_3m = 0.0
+
+def calc_pct_change(latest, past):
+    if past and past > 0:
+        return ((latest - past) / past) * 100.0
+    return 0.0
+
+
+def get_historical_data_yahoo(symbol, current_price):
+    ret_10d, p_10d = 0.0, current_price
+    ret_1m = 0.0
+    ret_30d, p_30d = 0.0, current_price
+    ret_3m = 0.0
+    ret_6mo = 0.0
+    ret_peak_curr = 0.0
     vol_ratio = 1.0
-    ts_1y, closes_1y, lows_1y, highs_1y, vols_1y = [], [], [], [], []
-    ts_6m, closes_6m, dates_6m, ma30_6m = [], [], [], []
-    low52_yf = high52_yf = ma50_yf = ma200_yf = None
+    closes = []
+    timestamps = []
+    formatted_dates = []
+    ny_dates = []
 
     try:
-        yf_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1y&interval=1d"
-        res = safe_api_get(yf_url, retries=2, delay=1.5, extra_headers=YAHOO_HEADERS)
-        result = res.get("chart", {}).get("result", []) if isinstance(res, dict) else []
+        yf_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=6mo&interval=1d"
+        res = safe_api_get(yf_url, retries=2, delay=1, extra_headers=headers)
+        result = res.get("chart", {}).get("result", [])
         if result:
-            raw_ts = result[0].get("timestamp") or []
-            quote = (result[0].get("indicators", {}).get("quote") or [{}])[0]
-            raw_closes = quote.get("close") or []
-            raw_lows = quote.get("low") or []
-            raw_highs = quote.get("high") or []
-            raw_vols = quote.get("volume") or []
+            raw_ts = result[0].get("timestamp", []) or []
+            quote = result[0].get("indicators", {}).get("quote", [{}])[0]
+            raw_closes = quote.get("close", []) or []
+            raw_volumes = quote.get("volume", []) or []
 
-            # Keep timestamps, closes, highs, lows, and volumes strictly aligned per bar
-            for i, ts in enumerate(raw_ts):
-                c = raw_closes[i] if i < len(raw_closes) else None
-                if not is_valid_num(ts) or not is_valid_num(c) or c <= 0:
+            valid_volumes = []
+            for i in range(min(len(raw_ts), len(raw_closes))):
+                c = raw_closes[i]
+                if c is None:
                     continue
-                lo = raw_lows[i] if i < len(raw_lows) else None
-                hi = raw_highs[i] if i < len(raw_highs) else None
-                v = raw_vols[i] if i < len(raw_vols) else None
+                ts = raw_ts[i]
+                v = raw_volumes[i] if i < len(raw_volumes) else None
+                closes.append(round(float(c), 4))
+                timestamps.append(ts)
+                ny_dt = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc).astimezone(NY_TZ)
+                ny_dates.append(ny_dt.date())
+                formatted_dates.append(ny_dt.strftime("%b %d"))
+                if v is not None and v > 0:
+                    valid_volumes.append(v)
 
-                ts_1y.append(int(ts))
-                closes_1y.append(float(c))
-                lows_1y.append(float(lo) if is_valid_num(lo) and lo > 0 else float(c))
-                highs_1y.append(float(hi) if is_valid_num(hi) and hi > 0 else float(c))
-                vols_1y.append(float(v) if is_valid_num(v) and v >= 0 else None)
+            if closes:
+                latest_c = current_price if current_price > 0 else closes[-1]
 
-            # Sync latest Finnhub quote by NY calendar date without creating duplicate same-day or weekend bars
-            if closes_1y and is_valid_num(current_price) and current_price > 0:
-                last_bar_date = datetime.datetime.fromtimestamp(ts_1y[-1], tz=NY_TZ).date()
-                if is_valid_num(quote_ts) and quote_ts > 0:
-                    q_ts = int(quote_ts)
-                    q_date = datetime.datetime.fromtimestamp(q_ts, tz=NY_TZ).date()
-                else:
-                    now_ny = datetime.datetime.now(NY_TZ)
-                    q_ts = int(now_ny.timestamp())
-                    q_date = now_ny.date()
+                # 10 trading sessions ago
+                idx_10d = max(0, len(closes) - 11)
+                p_10d = closes[idx_10d]
+                ret_10d = calc_pct_change(latest_c, p_10d)
 
-                if q_date == last_bar_date:
-                    closes_1y[-1] = float(current_price)
-                    lows_1y[-1] = min(lows_1y[-1], float(current_price))
-                    highs_1y[-1] = max(highs_1y[-1], float(current_price))
-                elif q_date > last_bar_date and q_date.weekday() < 5:
-                    ts_1y.append(q_ts)
-                    closes_1y.append(float(current_price))
-                    lows_1y.append(float(current_price))
-                    highs_1y.append(float(current_price))
-                    vols_1y.append(None)
+                # ~1 calendar month (~21 trading sessions)
+                idx_1m = max(0, len(closes) - 22)
+                ret_1m = calc_pct_change(latest_c, closes[idx_1m])
 
-            # True USD 52W & Moving Average values derived from 1y Yahoo history
-            if lows_1y:
-                low52_yf = min(lows_1y)
-            if highs_1y:
-                high52_yf = max(highs_1y)
-            if len(closes_1y) >= 50:
-                ma50_yf = statistics.mean(closes_1y[-50:])
-            if len(closes_1y) >= 200:
-                ma200_yf = statistics.mean(closes_1y[-200:])
+                # 30 trading sessions ago
+                idx_30d = max(0, len(closes) - 31)
+                p_30d = closes[idx_30d]
+                ret_30d = calc_pct_change(latest_c, p_30d)
 
-            # Precompute 30D MA across the full 1y series so early 6M chart points have no ramp-up bias
-            ma30_all = [
-                statistics.mean(closes_1y[max(0, i - 29): i + 1])
-                for i in range(len(closes_1y))
-            ]
+                # ~3 months (~63 trading sessions)
+                idx_3m = max(0, len(closes) - 64)
+                ret_3m = calc_pct_change(latest_c, closes[idx_3m])
 
-            # Slice the trailing 6 calendar months for sparklines & returns
-            cutoff_6mo = datetime.datetime.now(NY_TZ).date() - datetime.timedelta(days=183)
-            slice_idx = 0
-            for i, ts in enumerate(ts_1y):
-                if datetime.datetime.fromtimestamp(ts, tz=NY_TZ).date() >= cutoff_6mo:
-                    slice_idx = i
-                    break
+                # 6 months (start of series)
+                ret_6mo = calc_pct_change(latest_c, closes[0])
 
-            if len(closes_1y) - slice_idx < 2:
-                slice_idx = 0
+                # 6-month peak-to-current return
+                peak_6mo = max(max(closes), latest_c)
+                ret_peak_curr = calc_pct_change(latest_c, peak_6mo)
 
-            ts_6m = ts_1y[slice_idx:]
-            closes_6m = closes_1y[slice_idx:]
-            ma30_6m = ma30_all[slice_idx:]
-            dates_6m = [
-                datetime.datetime.fromtimestamp(ts, tz=NY_TZ).strftime("%b %d, %Y")
-                for ts in ts_6m
-            ]
-
-            if closes_6m:
-                p_10d = closes_6m[-11] if len(closes_6m) >= 11 else closes_6m[0]
-                if p_10d > 0:
-                    ret_10d = ((current_price - p_10d) / p_10d) * 100.0
-
-                p_30d = closes_6m[-21] if len(closes_6m) >= 21 else closes_6m[0]
-                if p_30d > 0:
-                    ret_30d = ((current_price - p_30d) / p_30d) * 100.0
-
-                p_3m = closes_6m[-63] if len(closes_6m) >= 63 else closes_6m[0]
-                if p_3m > 0:
-                    ret_3m = ((current_price - p_3m) / p_3m) * 100.0
-
-                p_6mo = closes_6m[0]
-                if p_6mo > 0:
-                    ret_6mo = ((current_price - p_6mo) / p_6mo) * 100.0
-
-            # Exclude today's volume from its own trailing 20-day baseline average
-            valid_vols = [v for v in vols_1y if v is not None and v > 0]
-            if len(valid_vols) >= 6:
-                today_vol = valid_vols[-1]
-                baseline_vols = valid_vols[-21:-1] if len(valid_vols) >= 21 else valid_vols[:-1]
-                avg_vol = statistics.mean(baseline_vols) if baseline_vols else 0.0
-                if avg_vol > 0:
-                    vol_ratio = round(today_vol / avg_vol, 1)
+                # Volume spike vs prior 30 sessions average
+                if len(valid_volumes) >= 2:
+                    hist_vols = valid_volumes[-31:-1] if len(valid_volumes) > 31 else valid_volumes[:-1]
+                    avg_vol = sum(hist_vols) / len(hist_vols) if hist_vols else 0
+                    if avg_vol > 0:
+                        vol_ratio = round(valid_volumes[-1] / avg_vol, 2)
     except Exception:
         pass
 
     return (
-        ret_10d, p_10d, ret_30d, p_30d, ret_3m, p_3m, ret_6mo, vol_ratio,
-        ts_1y, closes_1y, low52_yf, high52_yf, ma50_yf, ma200_yf,
-        ts_6m, closes_6m, dates_6m, ma30_6m
+        ret_10d, p_10d, ret_1m, ret_30d, p_30d,
+        ret_3m, ret_6mo, ret_peak_curr, vol_ratio,
+        closes, timestamps, formatted_dates, ny_dates,
     )
 
-def get_earnings_move(earn_date_str, hour_timing, est_today, timestamps, closes):
-    earn_date = parse_iso_date(earn_date_str)
-    if earn_date is None or earn_date > est_today or not timestamps or not closes:
+
+def get_earnings_move_yahoo(symbol, earn_date_str, hour_timing, ny_today):
+    if not earn_date_str or earn_date_str == "N/A":
         return 0.0, False
     try:
-        bar_dates = [datetime.datetime.fromtimestamp(ts, tz=NY_TZ).date() for ts in timestamps]
-        closest_idx = min(range(len(bar_dates)), key=lambda i: abs((bar_dates[i] - earn_date).days))
-        if abs((bar_dates[closest_idx] - earn_date).days) > 5:
+        earn_date = datetime.datetime.strptime(earn_date_str, "%Y-%m-%d").date()
+        if earn_date > ny_today:
             return 0.0, False
 
-        if hour_timing == "AMC":
-            if closest_idx + 1 >= len(closes):
-                return 0.0, False
-            p_before, p_after = closes[closest_idx], closes[closest_idx + 1]
-        else:
-            if closest_idx - 1 < 0:
-                return 0.0, False
-            p_before, p_after = closes[closest_idx - 1], closes[closest_idx]
+        yf_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=3mo&interval=1d"
+        res = safe_api_get(yf_url, retries=2, delay=1, extra_headers=headers)
+        result = res.get("chart", {}).get("result", [])
+        if result:
+            raw_ts = result[0].get("timestamp", []) or []
+            quote = result[0].get("indicators", {}).get("quote", [{}])[0]
+            raw_closes = quote.get("close", []) or []
 
-        if is_valid_num(p_before) and is_valid_num(p_after) and p_before > 0:
-            return round(((p_after - p_before) / p_before) * 100.0, 2), True
+            pairs = []
+            for i in range(min(len(raw_ts), len(raw_closes))):
+                c = raw_closes[i]
+                if c is None:
+                    continue
+                d = datetime.datetime.fromtimestamp(raw_ts[i], tz=datetime.timezone.utc).astimezone(NY_TZ).date()
+                pairs.append((d, float(c)))
+
+            if len(pairs) >= 3:
+                closest_idx = min(
+                    range(len(pairs)),
+                    key=lambda i: abs((pairs[i][0] - earn_date).days),
+                )
+                if 0 < closest_idx < len(pairs) - 1:
+                    if hour_timing == "AMC":
+                        p_before = pairs[closest_idx][1]
+                        p_after = pairs[closest_idx + 1][1]
+                    else:
+                        p_before = pairs[closest_idx - 1][1]
+                        p_after = pairs[closest_idx][1]
+                    if p_before > 0:
+                        return round(((p_after - p_before) / p_before) * 100.0, 2), True
     except Exception:
         pass
     return 0.0, False
 
-data_list, earnings_list, movers_list, master_list, news_list = [], [], [], [], []
-stock_data_map = {}
 
-now = datetime.datetime.now(NY_TZ)
-generation_timestamp_str = now.strftime("%b %d, %Y at %H:%M:%S %Z")
-today = now.date()
+def get_month_info(date_str):
+    try:
+        dt = datetime.datetime.strptime(date_str, "%Y-%m-%d").date()
+        m_shade = f"m-shade-{((dt.month - 1) % 4) + 1}"
+        return m_shade, dt.strftime("%b").upper()
+    except Exception:
+        return "m-shade-4", "TBD"
+
+
+def get_gauge_bg_color(pct):
+    # 0-40%: Bright Green (#22c55e) -> Yellow (#facc15)
+    # 40-60%: Yellow (#facc15)
+    # 60-100%: Yellow (#facc15) -> Bright Red (#ef4444)
+    p = max(0.0, min(100.0, float(pct)))
+    if p <= 40.0:
+        t = p / 40.0
+        r = int(34 + (250 - 34) * t)
+        g = int(197 + (204 - 197) * t)
+        b = int(94 + (21 - 94) * t)
+        text_color = "#0f172a"
+    elif p <= 60.0:
+        r, g, b = 250, 204, 21
+        text_color = "#0f172a"
+    else:
+        t = (p - 60.0) / 40.0
+        r = int(250 + (239 - 250) * t)
+        g = int(204 + (68 - 204) * t)
+        b = int(21 + (68 - 21) * t)
+        text_color = "#ffffff" if p >= 80.0 else "#0f172a"
+    return f"background-color: rgb({r}, {g}, {b}); color: {text_color};"
+
+
+def get_return_badge_html(val, min_threshold=0.0):
+    val_str = f"+{val:.2f}%" if val > 0 else f"{val:.2f}%"
+    if abs(val) <= min_threshold:
+        return f'<span class="return-badge badge-neutral">{val_str}</span>'
+    if val >= 10.0:
+        cls = "badge-strong-pos"
+    elif val > 0:
+        cls = "badge-pos"
+    elif val <= -10.0:
+        cls = "badge-strong-neg"
+    else:
+        cls = "badge-neg"
+    return f'<span class="return-badge {cls}">{val_str}</span>'
+
+
+def get_header_bg_color(val, min_val, max_val):
+    # Within 5% of 6-month high -> bright green override
+    if val >= -5.0:
+        return "background: rgba(22, 163, 74, 0.9); border: 1px solid rgba(34, 197, 94, 1.0);"
+
+    # Single-item group or identical peak returns
+    if max_val == min_val:
+        return "background: rgba(56, 189, 248, 0.25); border: 1px solid rgba(56, 189, 248, 0.45);"
+
+    # Interpolate Dark Red (#991b1b) -> Bright Green (#16a34a)
+    factor = max(0.0, min(1.0, (val - min_val) / (max_val - min_val)))
+    r = int(153 + (22 - 153) * factor)
+    g = int(27 + (163 - 27) * factor)
+    b = int(27 + (74 - 27) * factor)
+    return f"background: rgba({r}, {g}, {b}, 0.85); border: 1px solid rgba({r}, {g}, {b}, 1.0);"
+
+
+# ==========================================
+# 📡 FETCH & PROCESS DATA
+# ==========================================
+data_list, earnings_list, movers_list, master_list, news_list = [], [], [], [], []
+popup_data_map = {}
+
+past_earnings_str = (today - datetime.timedelta(days=30)).strftime("%Y-%m-%d")
 past_week_str = (today - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
 today_str = today.strftime("%Y-%m-%d")
-future_str = (today + datetime.timedelta(days=120)).strftime("%Y-%m-%d")
+future_str = (today + datetime.timedelta(days=180)).strftime("%Y-%m-%d")
+
+SVG_WIDTH, SVG_HEIGHT = 320, 110
 
 for idx, symbol in enumerate(tickers, 1):
     try:
         quote_url = f"https://finnhub.io/api/v1/quote?symbol={symbol}&token={API_KEY}"
-        quote_res = safe_api_get(quote_url, retries=3, delay=5, rate_limit_finnhub=True)
-        last_price = float(quote_res.get("c") or 0.0) if isinstance(quote_res, dict) else 0.0
-        daily_return_pct = float(quote_res.get("dp") or 0.0) if isinstance(quote_res, dict) else 0.0
-        quote_ts = quote_res.get("t") if isinstance(quote_res, dict) else None
-
-        if not is_valid_num(last_price) or last_price <= 0:
-            print(f"[{idx}/{len(tickers)}] ⚠️ Skipping {symbol}: invalid/empty quote")
+        quote_res = safe_api_get(quote_url, delay=2)
+        last_price = float(quote_res.get("c", 0) or 0) if isinstance(quote_res, dict) else 0.0
+        daily_return_pct = float(quote_res.get("dp", 0) or 0) if isinstance(quote_res, dict) else 0.0
+        if not last_price:
             continue
+        time.sleep(0.2)
 
         profile_url = f"https://finnhub.io/api/v1/stock/profile2?symbol={symbol}&token={API_KEY}"
-        profile_res = safe_api_get(profile_url, retries=3, delay=5, rate_limit_finnhub=True)
+        profile_res = safe_api_get(profile_url, delay=2)
         comp_name = (profile_res.get("name") or symbol) if isinstance(profile_res, dict) else symbol
         default_ind = (profile_res.get("finnhubIndustry") or "General Financial") if isinstance(profile_res, dict) else "General Financial"
         comp_industry = CUSTOM_INDUSTRY_MAP.get(symbol, default_ind).title()
-        mkt_cap = profile_res.get("marketCapitalization", 0) if isinstance(profile_res, dict) else 0
-        mkt_cap_str = f"${mkt_cap:,.0f}M" if is_valid_num(mkt_cap) and mkt_cap > 0 else "N/A"
+        mkt_cap = float(profile_res.get("marketCapitalization", 0) or 0) if isinstance(profile_res, dict) else 0.0
+        mkt_cap_str = f"${mkt_cap:,.0f}M" if mkt_cap else "N/A"
+        time.sleep(0.2)
 
-        (
-            return_10d_pct, price_10d, return_30d_pct, price_30d, return_3m_pct, price_3m,
-            return_6mo_pct, vol_ratio, ts_1y, closes_1y, low52_yf, high52_yf, ma50_yf, ma200_yf,
-            ts_6m, closes_6m, dates_6m, ma30_6m
-        ) = get_historical_data_yahoo(symbol, last_price, quote_ts=quote_ts)
+        metric_url = f"https://finnhub.io/api/v1/stock/metric?symbol={symbol}&metric=all&token={API_KEY}"
+        metric_res = safe_api_get(metric_url, delay=2)
+        metrics = metric_res.get("metric", {}) if isinstance(metric_res, dict) else {}
 
-        # Fallback to Finnhub metrics only if Yahoo 1y data is missing any 52W / MA figure
-        metrics = {}
-        if low52_yf is None or high52_yf is None or ma50_yf is None or ma200_yf is None:
-            metric_url = f"https://finnhub.io/api/v1/stock/metric?symbol={symbol}&metric=all&token={API_KEY}"
-            metric_res = safe_api_get(metric_url, retries=3, delay=5, rate_limit_finnhub=True)
-            metrics = metric_res.get("metric", {}) if isinstance(metric_res, dict) else {}
+        raw_low52 = metrics.get("52WeekLow")
+        raw_high52 = metrics.get("52WeekHigh")
+        raw_ma50 = metrics.get("50DayMovingAverage")
+        raw_ma200 = metrics.get("200DayMovingAverage")
 
-        fb_low52 = metrics.get("52WeekLow")
-        fb_high52 = metrics.get("52WeekHigh")
-        fb_ma50 = metrics.get("50DayMovingAverage")
-        fb_ma200 = metrics.get("200DayMovingAverage")
+        # Currency/ADR scaling protection
+        scale_factor = 1.0
+        if raw_high52 and raw_high52 > 0:
+            ratio = raw_high52 / last_price
+            if ratio > 3.0 or ratio < 0.33:
+                denom = (raw_high52 + (raw_low52 or raw_high52)) / 2.0
+                if denom > 0:
+                    scale_factor = last_price / denom
 
-        low52 = low52_yf if is_valid_num(low52_yf) else (float(fb_low52) if is_valid_num(fb_low52) else last_price * 0.70)
-        high52 = high52_yf if is_valid_num(high52_yf) else (float(fb_high52) if is_valid_num(fb_high52) else last_price * 1.25)
-        ma50 = ma50_yf if is_valid_num(ma50_yf) else (float(fb_ma50) if is_valid_num(fb_ma50) else last_price * 0.95)
-        ma200 = ma200_yf if is_valid_num(ma200_yf) else (float(fb_ma200) if is_valid_num(fb_ma200) else last_price * 0.88)
+        low52 = (raw_low52 * scale_factor) if raw_low52 else (last_price * 0.70)
+        high52 = (raw_high52 * scale_factor) if raw_high52 else (last_price * 1.25)
+        ma50 = (raw_ma50 * scale_factor) if raw_ma50 else (last_price * 0.95)
+        ma200 = (raw_ma200 * scale_factor) if raw_ma200 else (last_price * 0.88)
         supp = ma50 * 0.98
-
         pct_range = max(0.0, min(100.0, ((last_price - low52) / (high52 - low52)) * 100.0)) if high52 > low52 else 50.0
 
+        (
+            return_10d_pct, price_10d, return_1m_pct, return_30d_pct, price_30d,
+            return_3m_pct, return_6mo_pct, ret_peak_curr, vol_ratio,
+            closes, timestamps, formatted_dates, ny_dates,
+        ) = get_historical_data_yahoo(symbol, last_price)
+
+        # Build SVG polylines, 30D MA overlay, and vertical month boundary lines
         svg_points = ""
         ma30_svg_points = ""
-        p_max = p_mid = p_min = round(last_price, 2)
+        month_ends_x = []
+        p_max, p_mid, p_min = round(last_price, 2), round(last_price, 2), round(last_price, 2)
         d_start, d_mid, d_end = "Start", "Mid", "End"
         is_pos = False
-        start_y_pct = 50.0
-        importance_notes = []
-        month_end_x_coords = []
-        ret_peak_curr_pct = 0.0
+        start_y = SVG_HEIGHT / 2.0
 
-        if closes_6m and len(closes_6m) > 1:
-            width, height = 320.0, 110.0
-            min_c = min(closes_6m)
-            max_c = max(closes_6m)
-            min_idx = closes_6m.index(min_c)
-            max_idx = closes_6m.index(max_c)
+        if len(closes) > 1:
+            if formatted_dates:
+                d_start = formatted_dates[0]
+                d_mid = formatted_dates[len(formatted_dates) // 2]
+                d_end = formatted_dates[-1]
 
-            if max_c > 0:
-                ret_peak_curr_pct = ((last_price - max_c) / max_c) * 100.0
+            is_pos = closes[-1] >= closes[0]
+            min_c = min(closes)
+            max_c = max(closes)
+            c_range = (max_c - min_c) if max_c != min_c else 1.0
 
-            if ts_6m and len(ts_6m) == len(closes_6m):
-                d_start = datetime.datetime.fromtimestamp(ts_6m[0], tz=NY_TZ).strftime("%b %d")
-                d_mid = datetime.datetime.fromtimestamp(ts_6m[len(ts_6m) // 2], tz=NY_TZ).strftime("%b %d")
-                d_end = datetime.datetime.fromtimestamp(ts_6m[-1], tz=NY_TZ).strftime("%b %d")
+            def to_y(val):
+                return SVG_HEIGHT - ((val - min_c) / c_range) * (SVG_HEIGHT - 20) - 10
 
-                prev_month = None
-                denom = max(1, len(closes_6m) - 1)
-                for idx_t, ts in enumerate(ts_6m):
-                    dt = datetime.datetime.fromtimestamp(ts, tz=NY_TZ)
-                    if prev_month is not None and dt.month != prev_month:
-                        x_pos = (idx_t / denom) * width
-                        month_end_x_coords.append(round(x_pos, 1))
-                    prev_month = dt.month
+            start_y = round(to_y(closes[0]), 1)
+            pts = []
+            ma_pts = []
+            n = len(closes)
+            for i, val in enumerate(closes):
+                x = (i / (n - 1)) * SVG_WIDTH
+                pts.append(f"{x:.1f},{to_y(val):.1f}")
 
-                low_date = datetime.datetime.fromtimestamp(ts_6m[min_idx], tz=NY_TZ).strftime("%b %d")
-                high_date = datetime.datetime.fromtimestamp(ts_6m[max_idx], tz=NY_TZ).strftime("%b %d")
-                importance_notes.append(f"📉 Trough: ${min_c:,.2f} ({low_date})")
-                importance_notes.append(f"📈 Peak: ${max_c:,.2f} ({high_date})")
+                window = closes[max(0, i - 29): i + 1]
+                ma_val = sum(window) / len(window)
+                ma_pts.append(f"{x:.1f},{to_y(ma_val):.1f}")
 
-            is_pos = closes_6m[-1] > closes_6m[0]
-
-            denom = max(1, len(closes_6m) - 1)
-            if max_c == min_c:
-                start_y_pct = 50.0
-                pts = [f"{(i / denom) * width:.1f},{height / 2.0:.1f}" for i in range(len(closes_6m))]
-                ma_pts = list(pts)
-            else:
-                c_range = max_c - min_c
-                start_y_pct = ((closes_6m[0] - min_c) / c_range) * 100.0
-                pts = []
-                ma_pts = []
-                for i, val in enumerate(closes_6m):
-                    x = (i / denom) * width
-                    y = height - ((val - min_c) / c_range) * (height - 20.0) - 10.0
-                    pts.append(f"{x:.1f},{y:.1f}")
-                    ma_val = ma30_6m[i]
-                    y_ma = height - ((ma_val - min_c) / c_range) * (height - 20.0) - 10.0
-                    ma_pts.append(f"{x:.1f},{y_ma:.1f}")
+                if i > 0 and i < len(ny_dates) and ny_dates[i].month != ny_dates[i - 1].month:
+                    month_ends_x.append(round(x, 1))
 
             svg_points = " ".join(pts)
             ma30_svg_points = " ".join(ma_pts)
@@ -369,72 +388,117 @@ for idx, symbol in enumerate(tickers, 1):
             p_mid = round((max_c + min_c) / 2.0, 2)
             p_min = round(min_c, 2)
 
-            importance_notes.append(f"⚡ Peak->Curr: {ret_peak_curr_pct:+.2f}%")
-            importance_notes.append(f"⚡ 6M: {return_6mo_pct:+.2f}%")
-
-        notes_str = " | ".join(importance_notes) if importance_notes else "No 6M chart history available"
+        # Generate concise technical summary notes
+        ma50_diff = calc_pct_change(last_price, ma50)
+        ma200_diff = calc_pct_change(last_price, ma200)
+        supp_diff = calc_pct_change(last_price, supp)
+        vol_note = f" | Vol Spike: {vol_ratio}x" if vol_ratio >= 1.5 else f" | Vol: {vol_ratio}x"
+        peak_note = " (Near 6M Peak)" if ret_peak_curr >= -5.0 else ""
+        importance_notes = (
+            f"6M Peak: {ret_peak_curr:+.1f}%{peak_note} | "
+            f"vs 50D MA: {ma50_diff:+.1f}% | vs 200D MA: {ma200_diff:+.1f}% | "
+            f"vs Supp: {supp_diff:+.1f}%{vol_note}"
+        )
 
         stock_item = {
-            "ticker": symbol, "name": comp_name, "industry": comp_industry,
-            "last": round(last_price, 2), "price": round(last_price, 2), "supp": round(supp, 2),
-            "ma50": round(ma50, 2), "ma200": round(ma200, 2), "low52": round(low52, 2),
-            "high52": round(high52, 2), "pct": round(pct_range, 1), "mkt_cap": mkt_cap_str,
-            "vol_ratio": vol_ratio, "svg_points": svg_points, "ma30_svg_points": ma30_svg_points,
-            "p_max": p_max, "p_mid": p_mid, "p_min": p_min,
-            "d_start": d_start, "d_mid": d_mid, "d_end": d_end,
-            "is_pos": is_pos, "start_y_pct": round(start_y_pct, 2),
-            "ret_1m": round(return_30d_pct, 2), "ret_3m": round(return_3m_pct, 2),
-            "ret_6mo": round(return_6mo_pct, 2), "ret_peak_curr": round(ret_peak_curr_pct, 2),
-            "importance_notes": notes_str, "month_ends": month_end_x_coords
+            "ticker": symbol,
+            "name": comp_name,
+            "industry": comp_industry,
+            "last": round(last_price, 2),
+            "price": round(last_price, 2),
+            "supp": round(supp, 2),
+            "ma50": round(ma50, 2),
+            "ma200": round(ma200, 2),
+            "low52": round(low52, 2),
+            "high52": round(high52, 2),
+            "pct": round(pct_range, 1),
+            "mkt_cap": mkt_cap_str,
+            "vol_ratio": vol_ratio,
+            "svg_points": svg_points,
+            "ma30_svg_points": ma30_svg_points,
+            "p_max": p_max,
+            "p_mid": p_mid,
+            "p_min": p_min,
+            "d_start": d_start,
+            "d_mid": d_mid,
+            "d_end": d_end,
+            "is_pos": is_pos,
+            "start_y": start_y,
+            "ret_1m": round(return_1m_pct, 2),
+            "ret_3m": round(return_3m_pct, 2),
+            "ret_6mo": round(return_6mo_pct, 2),
+            "ret_peak_curr": round(ret_peak_curr, 2),
+            "month_ends": month_ends_x,
+            "chart_closes": closes,
+            "chart_dates": formatted_dates,
+            "importance_notes": importance_notes,
         }
 
-        stock_data_map[symbol] = {
-            "ticker": symbol, "name": comp_name, "industry": comp_industry,
-            "price": round(last_price, 2), "pct": round(pct_range, 1), "vol_ratio": vol_ratio,
-            "svg_points": svg_points, "ma30_svg_points": ma30_svg_points,
-            "p_max": p_max, "p_mid": p_mid, "p_min": p_min,
-            "d_start": d_start, "d_mid": d_mid, "d_end": d_end,
-            "is_pos": is_pos, "start_y_pct": round(start_y_pct, 2),
-            "ret_1m": round(return_30d_pct, 2), "ret_3m": round(return_3m_pct, 2),
-            "ret_6mo": round(return_6mo_pct, 2), "ret_peak_curr": round(ret_peak_curr_pct, 2),
-            "importance_notes": notes_str, "month_ends": month_end_x_coords,
-            "closes": closes_6m, "dates": dates_6m
+        popup_data_map[symbol] = {
+            "ticker": symbol,
+            "name": comp_name,
+            "industry": comp_industry,
+            "price": f"{round(last_price, 2):,.2f}",
+            "pct": round(pct_range, 1),
+            "vol": vol_ratio,
+            "svgPoints": svg_points,
+            "ma30SvgPoints": ma30_svg_points,
+            "pMax": f"{p_max:,.2f}",
+            "pMid": f"{p_mid:,.2f}",
+            "pMin": f"{p_min:,.2f}",
+            "pMinRaw": p_min,
+            "pMaxRaw": p_max,
+            "dStart": d_start,
+            "dMid": d_mid,
+            "dEnd": d_end,
+            "isPos": is_pos,
+            "startY": start_y,
+            "ret1m": round(return_1m_pct, 2),
+            "ret3m": round(return_3m_pct, 2),
+            "ret6mo": round(return_6mo_pct, 2),
+            "retPeakCurr": round(ret_peak_curr, 2),
+            "closes": closes,
+            "dates": formatted_dates,
+            "monthEnds": month_ends_x,
+            "importanceNotes": importance_notes,
         }
 
         data_list.append(stock_item)
         master_list.append(stock_item)
+        time.sleep(0.2)
 
-        earn_url = f"https://finnhub.io/api/v1/calendar/earnings?from={past_week_str}&to={future_str}&symbol={symbol}&token={API_KEY}"
-        earn_res = safe_api_get(earn_url, retries=3, delay=5, rate_limit_finnhub=True)
-        raw_earn_cal = earn_res.get("earningsCalendar", []) if isinstance(earn_res, dict) else []
-        earn_cal = [e for e in raw_earn_cal if isinstance(e, dict)]
+        # Quarterly Earnings Schedule (-30 days to +180 days)
+        earn_url = f"https://finnhub.io/api/v1/calendar/earnings?from={past_earnings_str}&to={future_str}&symbol={symbol}&token={API_KEY}"
+        earn_res = safe_api_get(earn_url, delay=2)
+        earn_cal = earn_res.get("earningsCalendar", []) if isinstance(earn_res, dict) else []
 
         if earn_cal:
-            earn_cal.sort(key=lambda x: x.get("date") or "9999-99-99")
-            next_earn = next((e for e in earn_cal if (e.get("date") or "") >= past_week_str), earn_cal[0])
-            earn_date_str = next_earn.get("date") or "N/A"
-            earn_date_obj = parse_iso_date(earn_date_str)
+            earn_cal.sort(key=lambda x: x.get("date", "9999-99-99"))
+            next_earn = next((e for e in earn_cal if e.get("date", "") >= past_earnings_str), earn_cal[0])
+            earn_date_str = next_earn.get("date", "N/A")
             eps_est = next_earn.get("epsEstimate")
             eps_act = next_earn.get("epsActual")
             hour_raw = (next_earn.get("hour") or "").upper()
             timing = "Before Open" if hour_raw == "BMO" else ("After Close" if hour_raw == "AMC" else "TBD")
 
-            # Reuse already-fetched 1y Yahoo history (zero extra HTTP call)
-            earn_move, has_moved = get_earnings_move(earn_date_str, hour_raw, today, ts_1y, closes_1y)
+            earn_move, has_moved = get_earnings_move_yahoo(symbol, earn_date_str, hour_raw, today)
             if has_moved:
-                move_cls = "badge-pos" if earn_move > 0 else ("badge-neg" if earn_move < 0 else "badge-neutral")
-                earn_move_badge = f'<span class="return-badge {move_cls}">{earn_move:+.2f}%</span>'
+                em_cls = "badge-pos" if earn_move > 0 else ("badge-neg" if earn_move < 0 else "badge-neutral")
+                em_str = f"+{earn_move:.2f}%" if earn_move > 0 else f"{earn_move:.2f}%"
+                earn_move_badge = f'<span class="return-badge {em_cls}">{em_str}</span>'
             else:
                 earn_move_badge = '<span style="color:var(--text-muted);">-</span>'
 
-            if is_valid_num(eps_act) or (earn_date_obj is not None and earn_date_obj < today):
+            earn_date_obj = None
+            if earn_date_str != "N/A":
+                try:
+                    earn_date_obj = datetime.datetime.strptime(earn_date_str, "%Y-%m-%d").date()
+                except Exception:
+                    earn_date_obj = None
+
+            if eps_act is not None or (earn_date_obj is not None and earn_date_obj < today):
                 status_class, status_text = "badge-reported", "Reported"
-                if is_valid_num(eps_act):
-                    eps_str = f"${eps_act:.2f}"
-                elif is_valid_num(eps_est):
-                    eps_str = f"${eps_est:.2f} (Est.)"
-                else:
-                    eps_str = "N/A"
+                eps_str = f"${eps_act:.2f}" if eps_act is not None else (f"${eps_est:.2f}" if eps_est is not None else "N/A")
             elif earn_date_obj is not None:
                 cur_year, cur_month = today.year, today.month
                 next_month = cur_month + 1 if cur_month < 12 else 1
@@ -447,75 +511,97 @@ for idx, symbol in enumerate(tickers, 1):
                     status_class, status_text = "badge-reported", "Reported"
                 elif 0 <= days_away <= 30:
                     if days_away == 0:
-                        status_class, status_text = "badge-upcoming", "Today"
+                        status_class, status_text = "badge-upcoming", "Upcoming (Today)"
                     elif days_away == 1:
-                        status_class, status_text = "badge-upcoming", "1 day left"
+                        status_class, status_text = "badge-upcoming", "Upcoming (1 day left)"
                     else:
-                        status_class, status_text = "badge-upcoming", f"{days_away} days left"
+                        status_class, status_text = "badge-upcoming", f"Upcoming ({days_away} days left)"
                 elif earn_date_obj.year == next_year and earn_date_obj.month == next_month:
                     status_class, status_text = "badge-next-month", "Next Month"
                 elif earn_date_obj.year == after_year and earn_date_obj.month == after_month:
                     status_class, status_text = "badge-month-after", "Month After"
                 else:
                     status_class, status_text = "badge-unconfirmed", "Unconfirmed Est."
-                eps_str = f"${eps_est:.2f}" if is_valid_num(eps_est) else "N/A"
+                eps_str = f"${eps_est:.2f}" if eps_est is not None else "N/A"
             else:
                 status_class, status_text, eps_str = "badge-unconfirmed", "Unconfirmed Est.", "N/A"
 
             earnings_list.append({
-                "ticker": symbol, "date": earn_date_str, "eps_est": eps_str, "timing": timing,
-                "status_class": status_class, "status_text": status_text,
-                "price": round(last_price, 2), "earn_move": earn_move_badge
+                "ticker": symbol,
+                "date": earn_date_str,
+                "eps_est": eps_str,
+                "timing": timing,
+                "status_class": status_class,
+                "status_text": status_text,
+                "price": round(last_price, 2),
+                "earn_move": earn_move_badge,
             })
         else:
             earnings_list.append({
-                "ticker": symbol, "date": "TBD / Next Qtr", "eps_est": "N/A", "timing": "TBD",
-                "status_class": "badge-unconfirmed", "status_text": "Unconfirmed Est.",
-                "price": round(last_price, 2), "earn_move": '<span style="color:var(--text-muted);">-</span>'
+                "ticker": symbol,
+                "date": "TBD / Next Qtr",
+                "eps_est": "N/A",
+                "timing": "TBD",
+                "status_class": "badge-unconfirmed",
+                "status_text": "Unconfirmed Est.",
+                "price": round(last_price, 2),
+                "earn_move": '<span style="color:var(--text-muted);">-</span>',
             })
+        time.sleep(0.2)
 
+        # Recent Company News (past 7 days)
         news_url = f"https://finnhub.io/api/v1/company-news?symbol={symbol}&from={past_week_str}&to={today_str}&token={API_KEY}"
-        news_res = safe_api_get(news_url, retries=3, delay=5, rate_limit_finnhub=True)
+        news_res = safe_api_get(news_url, delay=2)
         if isinstance(news_res, list) and len(news_res) > 0:
-            valid_news = [n for n in news_res if isinstance(n, dict)]
-            if valid_news:
-                valid_news.sort(key=lambda x: x.get("datetime") or 0, reverse=True)
-                top_item = valid_news[0]
-                dt_stamp = top_item.get("datetime")
-                date_formatted = (
-                    datetime.datetime.fromtimestamp(dt_stamp, tz=NY_TZ).strftime("%b %d, %H:%M")
-                    if is_valid_num(dt_stamp) and dt_stamp > 0 else "Recent"
-                )
-                news_list.append({
-                    "ticker": symbol,
-                    "headline": top_item.get("headline") or "No Headline",
-                    "source": top_item.get("source") or "News",
-                    "url": top_item.get("url") or "#",
-                    "date": date_formatted
-                })
+            top_item = news_res[0]
+            dt_stamp = top_item.get("datetime", 0)
+            if dt_stamp:
+                news_dt = datetime.datetime.fromtimestamp(dt_stamp, tz=datetime.timezone.utc).astimezone(NY_TZ)
+                date_formatted = news_dt.strftime("%b %d, %H:%M")
+            else:
+                date_formatted = "Recent"
+            news_list.append({
+                "ticker": symbol,
+                "headline": top_item.get("headline") or "No Headline",
+                "source": top_item.get("source") or "News",
+                "url": top_item.get("url") or "#",
+                "date": date_formatted,
+            })
+        time.sleep(0.2)
 
+        # Significant Movers Filter
         if abs(daily_return_pct) >= 3.0 or abs(return_10d_pct) >= 5.0 or abs(return_30d_pct) >= 8.0 or vol_ratio >= 1.5:
             movers_list.append({
-                "ticker": symbol, "price": round(last_price, 2), "daily_return": round(daily_return_pct, 2),
-                "return_10d": round(return_10d_pct, 2), "price_10d": round(price_10d, 2),
-                "return_30d": round(return_30d_pct, 2), "price_30d": round(price_30d, 2),
-                "vol_ratio": vol_ratio
+                "ticker": symbol,
+                "price": round(last_price, 2),
+                "daily_return": round(daily_return_pct, 2),
+                "return_10d": round(return_10d_pct, 2),
+                "price_10d": round(price_10d, 2),
+                "return_30d": round(return_30d_pct, 2),
+                "price_30d": round(price_30d, 2),
+                "vol_ratio": vol_ratio,
+                "composite_score": 0.0,
             })
 
-        print(f"[{idx}/{len(tickers)}] ✅ Loaded {symbol}: ${last_price:.2f} [{comp_industry}]")
+        print(f"[{idx}/{len(tickers)}] ✅ Loaded {symbol}: ${last_price:.2f} [{comp_industry}] (6M Peak: {ret_peak_curr:+.1f}%)")
     except Exception as e:
         print(f"Error processing {symbol}: {e}")
 
+print("\n✅ Data processing complete! Building Purple Dashboard...")
+
+# ==========================================
+# 🧮 MARKET HOTNESS SPEED DIAL & SORTING
+# ==========================================
 total_tracked = len(data_list)
 above_50_count = sum(1 for item in data_list if item["pct"] > 50.0)
 hotness_pct = (above_50_count / total_tracked * 100.0) if total_tracked > 0 else 0.0
 needle_rotation = -90.0 + (hotness_pct / 100.0) * 180.0
 
-if hotness_pct >= 70:
+if hotness_pct >= 70.0:
     hotness_status = "🔥 Overheated / Bullish"
-elif hotness_pct >= 50:
+elif hotness_pct >= 50.0:
     hotness_status = "⚡ Strong Momentum"
-elif hotness_pct >= 30:
+elif hotness_pct >= 30.0:
     hotness_status = "⚖️ Neutral / Balanced"
 else:
     hotness_status = "❄️ Oversold / Bearish"
@@ -525,12 +611,14 @@ if movers_list:
     r10d_vals = [m["return_10d"] for m in movers_list]
     r30d_vals = [m["return_30d"] for m in movers_list]
 
-    mean_1d = statistics.mean(r1d_vals)
-    mean_10d = statistics.mean(r10d_vals)
-    mean_30d = statistics.mean(r30d_vals)
-    std_1d = (statistics.stdev(r1d_vals) if len(r1d_vals) > 1 else 0.0) or 1.0
-    std_10d = (statistics.stdev(r10d_vals) if len(r10d_vals) > 1 else 0.0) or 1.0
-    std_30d = (statistics.stdev(r30d_vals) if len(r30d_vals) > 1 else 0.0) or 1.0
+    def stats_pair(vals):
+        mu = statistics.mean(vals)
+        sd = statistics.stdev(vals) if len(vals) > 1 else 1.0
+        return mu, (sd if sd > 0 else 1.0)
+
+    mean_1d, std_1d = stats_pair(r1d_vals)
+    mean_10d, std_10d = stats_pair(r10d_vals)
+    mean_30d, std_30d = stats_pair(r30d_vals)
 
     for m in movers_list:
         z_1d = (m["daily_return"] - mean_1d) / std_1d
@@ -548,155 +636,132 @@ earnings_list.sort(key=lambda x: x["date"] if x["date"] != "TBD / Next Qtr" else
 master_by_ticker = sorted(master_list, key=lambda x: x["ticker"])
 master_by_industry = sorted(master_list, key=lambda x: (x["industry"], x["ticker"]))
 
+
+# ==========================================
+# 🧱 HTML ROW & GRID BUILDERS
+# ==========================================
 def build_watchlist_rows(items):
     rows = ""
     for item in items:
         calc_pct = lambda val: max(0.0, min(100.0, ((val - item["low52"]) / (item["high52"] - item["low52"])) * 100.0)) if item["high52"] > item["low52"] else 50.0
-        p_last = calc_pct(item["last"])
-        p_supp = calc_pct(item["supp"])
-        p_ma50 = calc_pct(item["ma50"])
-        p_ma200 = calc_pct(item["ma200"])
-        pct_val = max(0.0, min(100.0, item["pct"]))
+        pct_last = calc_pct(item["last"])
+        pct_supp = calc_pct(item["supp"])
+        pct_ma50 = calc_pct(item["ma50"])
+        pct_ma200 = calc_pct(item["ma200"])
+        gauge_style = get_gauge_bg_color(item["pct"])
+        t = html.escape(item["ticker"])
 
-        # Smooth Green (0%) -> Yellow (50%) -> Red (100%) gradient with luminance-aware text color
-        if pct_val <= 50.0:
-            factor = pct_val / 50.0
-            r_col = int(22 + (250 - 22) * factor)
-            g_col = int(163 + (204 - 163) * factor)
-            b_col = int(74 + (21 - 74) * factor)
-        else:
-            factor = (pct_val - 50.0) / 50.0
-            r_col = int(250 + (239 - 250) * factor)
-            g_col = int(204 + (68 - 204) * factor)
-            b_col = int(21 + (68 - 21) * factor)
-
-        lum = 0.299 * r_col + 0.587 * g_col + 0.114 * b_col
-        text_col = "#0f172a" if lum > 155 else "#ffffff"
-        t_safe = esc(item["ticker"])
-
-        rows += f"""<tr class="watchlist-row">
-            <td class="col-ticker clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><span class="ticker-popup-link"><strong>${t_safe}</strong></span></td>
-            <td class="col-bar clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><div class="range-bar-container"><div class="grid-line-33"></div><div class="grid-line-66"></div>
-            <div class="marker-orange" style="left:{p_supp:.2f}%;" title="{t_safe} Support: ${item['supp']:,.2f}"></div>
-            <div class="marker-yellow" style="left:{p_ma50:.2f}%;" title="{t_safe} 50d MA: ${item['ma50']:,.2f}"></div>
-            <div class="marker-red" style="left:{p_ma200:.2f}%;" title="{t_safe} 200d MA: ${item['ma200']:,.2f}"></div>
-            <div class="marker-cyan" style="left:{p_last:.2f}%;" title="{t_safe} Price: ${item['last']:,.2f}"></div></div></td>
-            <td class="col-low52 clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)">${item['low52']:,.2f}</td>
-            <td class="col-price clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)">${item['last']:,.2f}</td>
-            <td class="col-high52 clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)">${item['high52']:,.2f}</td>
-            <td class="col-mini-gauge clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)" style="background-color: rgba({r_col}, {g_col}, {b_col}, 0.88); color: {text_col}; font-weight: bold;"><span class="gauge-number">{item['pct']}%</span></td>
-        </tr>"""
+        rows += f"""
+        <tr class="watchlist-row">
+            <td class="col-ticker clickable-cell" onclick="showSidePopup(event, '{t}')"><span class="ticker-popup-link"><strong>${t}</strong></span></td>
+            <td class="col-bar clickable-cell" onclick="showSidePopup(event, '{t}')">
+                <div class="range-bar-container">
+                    <div class="grid-line-33"></div>
+                    <div class="grid-line-66"></div>
+                    <div class="marker-orange" style="left: {pct_supp:.1f}%;" title="${t} Support: ${item['supp']:,.2f}"></div>
+                    <div class="marker-yellow" style="left: {pct_ma50:.1f}%;" title="${t} 50d MA: ${item['ma50']:,.2f}"></div>
+                    <div class="marker-red" style="left: {pct_ma200:.1f}%;" title="${t} 200d MA: ${item['ma200']:,.2f}"></div>
+                    <div class="marker-cyan" style="left: {pct_last:.1f}%;" title="${t} Price: ${item['last']:,.2f}"></div>
+                </div>
+            </td>
+            <td class="col-low52 clickable-cell" onclick="showSidePopup(event, '{t}')">${item['low52']:,.2f}</td>
+            <td class="col-price clickable-cell" onclick="showSidePopup(event, '{t}')"><strong>${item['last']:,.2f}</strong></td>
+            <td class="col-high52 clickable-cell" onclick="showSidePopup(event, '{t}')">${item['high52']:,.2f}</td>
+            <td class="col-mini-gauge clickable-cell" onclick="showSidePopup(event, '{t}')" style="{gauge_style} border-radius:3px;">
+                <span class="gauge-number">{item['pct']:.1f}%</span>
+            </td>
+        </tr>
+        """
     return rows
 
-def get_month_info(date_str):
-    if not date_str or date_str == "TBD / Next Qtr" or len(date_str) < 7:
-        return "m-shade-tbd", "TBD"
-    month_names = {
-        "01": ("m-shade-1", "JAN"), "02": ("m-shade-2", "FEB"), "03": ("m-shade-3", "MAR"),
-        "04": ("m-shade-4", "APR"), "05": ("m-shade-1", "MAY"), "06": ("m-shade-2", "JUN"),
-        "07": ("m-shade-3", "JUL"), "08": ("m-shade-1", "AUG"), "09": ("m-shade-2", "SEP"),
-        "10": ("m-shade-3", "OCT"), "11": ("m-shade-4", "NOV"), "12": ("m-shade-1", "DEC")
-    }
-    return month_names.get(date_str[5:7], ("m-shade-tbd", "TBD"))
+
+def build_movers_rows(items):
+    if not items:
+        return '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:10px;">No significant movers detected.</td></tr>'
+    rows = ""
+    for item in items:
+        t = html.escape(item["ticker"])
+        if item["vol_ratio"] >= 1.5:
+            vol_badge = f'<span class="vol-badge" title="Volume is {item["vol_ratio"]}x normal">⚡{item["vol_ratio"]}x</span>'
+        else:
+            vol_badge = f'<span style="color:var(--text-muted); font-size:0.62rem;">{item["vol_ratio"]}x</span>'
+
+        rows += f"""
+        <tr class="movers-row">
+            <td class="col-movers-ticker clickable-cell" onclick="showSidePopup(event, '{t}')"><span class="ticker-popup-link"><strong>${t}</strong></span> {vol_badge}</td>
+            <td class="col-movers-score clickable-cell" onclick="showSidePopup(event, '{t}')"><span style="color:var(--accent-cyan); font-weight:bold;">{item['composite_score']:+.2f}</span></td>
+            <td class="col-movers-combined clickable-cell" onclick="showSidePopup(event, '{t}')"><div class="combined-cell">{get_return_badge_html(item['daily_return'], 2.0)}<span class="price-col">${item['price']:,.2f}</span></div></td>
+            <td class="col-movers-combined clickable-cell" onclick="showSidePopup(event, '{t}')"><div class="combined-cell">{get_return_badge_html(item['return_10d'], 5.0)}<span class="price-col">${item['price_10d']:,.2f}</span></div></td>
+            <td class="col-movers-combined clickable-cell" onclick="showSidePopup(event, '{t}')"><div class="combined-cell">{get_return_badge_html(item['return_30d'], 10.0)}<span class="price-col">${item['price_30d']:,.2f}</span></div></td>
+        </tr>
+        """
+    return rows
+
 
 def build_earnings_rows(items):
     rows = ""
     for item in items:
+        t = html.escape(item["ticker"])
         m_class, m_label = get_month_info(item["date"])
-        t_safe = esc(item["ticker"])
-        rows += f"""<tr class="earnings-row">
-            <td class="col-earn-ticker clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><span class="ticker-popup-link"><strong>${t_safe}</strong></span></td>
-            <td class="col-earn-price price-col clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><strong>${item['price']:,.2f}</strong></td>
-            <td class="col-earn-date clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><span class="month-pill {m_class}">{m_label}</span> {esc(item['date'])}</td>
-            <td class="col-earn-status clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><span class="{item['status_class']}">{esc(item['status_text'])}</span></td>
-            <td class="col-earn-eps clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><strong style="color:var(--accent-yellow);">{esc(item['eps_est'])}</strong></td>
-            <td class="col-earn-move clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)">{item['earn_move']}</td>
-        </tr>"""
+        rows += f"""
+        <tr class="earnings-row">
+            <td class="col-earn-ticker clickable-cell" onclick="showSidePopup(event, '{t}')"><span class="ticker-popup-link"><strong>${t}</strong></span></td>
+            <td class="col-earn-price price-col clickable-cell" onclick="showSidePopup(event, '{t}')"><strong>${item['price']:,.2f}</strong></td>
+            <td class="col-earn-date clickable-cell" onclick="showSidePopup(event, '{t}')"><span class="month-pill {m_class}">{m_label}</span> {html.escape(item['date'])}</td>
+            <td class="col-earn-status clickable-cell" onclick="showSidePopup(event, '{t}')"><span class="{item['status_class']}">{html.escape(item['status_text'])}</span></td>
+            <td class="col-earn-eps clickable-cell" onclick="showSidePopup(event, '{t}')"><strong style="color:var(--accent-yellow);">{html.escape(item['eps_est'])}</strong></td>
+            <td class="col-earn-move clickable-cell" onclick="showSidePopup(event, '{t}')" title="{html.escape(item['timing'])}">{item['earn_move']}</td>
+        </tr>
+        """
     return rows
 
-def get_return_badge_html(val, min_threshold=0.0):
-    val_str = f"{val:+.2f}%" if val != 0 else "0.00%"
-    if abs(val) <= min_threshold:
-        return f'<span class="return-badge badge-neutral">{val_str}</span>'
-    cls = "badge-strong-pos" if val >= 10.0 else ("badge-pos" if val > 0 else ("badge-strong-neg" if val <= -10.0 else "badge-neg"))
-    return f'<span class="return-badge {cls}">{val_str}</span>'
-
-def build_movers_rows(items):
-    if not items:
-        return """<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:10px;">No significant movers detected.</td></tr>"""
-    rows = ""
-    for item in items:
-        vol_badge = (
-            f'<span class="vol-badge" title="Volume is {item["vol_ratio"]}x 20D avg volume">⚡{item["vol_ratio"]}x</span>'
-            if item["vol_ratio"] >= 1.5
-            else f'<span style="color:var(--text-muted); font-size:0.65rem;">{item["vol_ratio"]}x</span>'
-        )
-        t_safe = esc(item["ticker"])
-        rows += f"""<tr class="movers-row">
-            <td class="col-movers-ticker clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><strong>${t_safe}</strong> {vol_badge}</td>
-            <td class="col-movers-score clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><span style="color:var(--accent-cyan); font-weight:bold;">{item['composite_score']:+.2f}</span></td>
-            <td class="col-movers-combined clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><div class="combined-cell">{get_return_badge_html(item['daily_return'], 2.0)}<span class="price-col">${item['price']:,.2f}</span></div></td>
-            <td class="col-movers-combined clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><div class="combined-cell">{get_return_badge_html(item['return_10d'], 5.0)}<span class="price-col">${item['price_10d']:,.2f}</span></div></td>
-            <td class="col-movers-combined clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><div class="combined-cell">{get_return_badge_html(item['return_30d'], 10.0)}<span class="price-col">${item['price_30d']:,.2f}</span></div></td>
-        </tr>"""
-    return rows
 
 def build_news_rows(items):
     if not items:
-        return """<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:10px;">No recent company news found.</td></tr>"""
+        return '<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:10px;">No recent company news found.</td></tr>'
     rows = ""
     for item in items:
-        rows += f"""<tr class="news-row">
-            <td class="col-news-ticker"><strong>${esc(item['ticker'])}</strong></td>
-            <td class="col-news-headline"><a href="{safe_url(item['url'])}" target="_blank" rel="noopener noreferrer" class="news-link">{esc(item['headline'])}</a></td>
-            <td class="col-news-source"><span class="badge-confirmed">{esc(item['source'])}</span></td>
-            <td class="col-news-date" style="color:var(--text-muted); font-size:0.65rem;">{esc(item['date'])}</td>
-        </tr>"""
+        t = html.escape(item["ticker"])
+        headline = html.escape(item["headline"])
+        source = html.escape(item["source"])
+        url = html.escape(item["url"], quote=True)
+        date_txt = html.escape(item["date"])
+        rows += f"""
+        <tr class="news-row">
+            <td class="col-news-ticker clickable-cell" onclick="showSidePopup(event, '{t}')"><span class="ticker-popup-link"><strong>${t}</strong></span></td>
+            <td class="col-news-headline"><a href="{url}" target="_blank" rel="noopener noreferrer" class="news-link" title="{headline}">{headline}</a></td>
+            <td class="col-news-source"><span class="badge-confirmed">{source}</span></td>
+            <td class="col-news-date" style="color:var(--text-muted); font-size:0.65rem;">{date_txt}</td>
+        </tr>
+        """
     return rows
+
 
 def build_master_rows(items):
     rows = ""
     for item in items:
-        t_safe = esc(item["ticker"])
+        t = html.escape(item["ticker"])
+        name = html.escape(item["name"])
+        ind = html.escape(item["industry"])
+        gauge_style = get_gauge_bg_color(item["pct"])
         rows += f"""
         <tr class="master-row">
-            <td class="col-master-ticker clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><span class="ticker-popup-link"><strong>${t_safe}</strong></span></td>
-            <td class="col-master-name clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)">{esc(item['name'])}</td>
-            <td class="col-master-industry clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><span class="badge-confirmed">{esc(item['industry'])}</span></td>
-            <td class="col-master-price price-col clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)"><strong>${item['price']:,.2f}</strong></td>
-            <td class="col-master-cap price-col clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)">{esc(item['mkt_cap'])}</td>
-            <td class="col-master-gauge clickable-cell" data-ticker="{t_safe}" onclick="showSidePopup(event, this.dataset.ticker)" style="color:var(--accent-cyan);font-weight:bold;"><span class="gauge-number">{item['pct']}%</span></td>
-        </tr>"""
+            <td class="col-master-ticker clickable-cell" onclick="showSidePopup(event, '{t}')"><span class="ticker-popup-link"><strong>${t}</strong></span></td>
+            <td class="col-master-name clickable-cell" onclick="showSidePopup(event, '{t}')" title="{name}">{name}</td>
+            <td class="col-master-industry clickable-cell" onclick="showSidePopup(event, '{t}')"><span class="badge-confirmed">{ind}</span></td>
+            <td class="col-master-price price-col clickable-cell" onclick="showSidePopup(event, '{t}')"><strong>${item['price']:,.2f}</strong></td>
+            <td class="col-master-cap price-col clickable-cell" onclick="showSidePopup(event, '{t}')">{html.escape(item['mkt_cap'])}</td>
+            <td class="col-master-gauge clickable-cell" onclick="showSidePopup(event, '{t}')" style="{gauge_style} border-radius:3px;"><span class="gauge-number">{item['pct']:.1f}%</span></td>
+        </tr>
+        """
     return rows
 
-def get_header_bg_color(val, min_val, max_val):
-    # Kept as-is: green at >= -5% drawdown from 6M peak, orange-to-dark-red gradient below -5%
-    if val >= -5.0:
-        return "background: rgba(34, 197, 94, 0.85); border: 1px solid rgba(34, 197, 94, 1.0);"
-
-    if min_val >= -5.0 or min_val == max_val:
-        return "background: rgba(249, 115, 22, 0.85); border: 1px solid rgba(249, 115, 22, 1.0);"
-
-    neg_min = min_val
-    neg_max = min(-5.0, max_val)
-    factor = max(0.0, min(1.0, (val - neg_min) / (neg_max - neg_min)))
-
-    r = int(153 + (249 - 153) * factor)
-    g = int(27 + (115 - 27) * factor)
-    b = int(27 + (22 - 27) * factor)
-    return f"background: rgba({r}, {g}, {b}, 0.85); border: 1px solid rgba({r}, {g}, {b}, 1.0);"
-
-def get_card_badge_style(val):
-    if val > 0:
-        return "background: rgba(0, 0, 0, 0.65); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.6); font-weight: bold;"
-    elif val < 0:
-        return "background: rgba(0, 0, 0, 0.65); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.6); font-weight: bold;"
-    return "background: rgba(0, 0, 0, 0.65); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.3); font-weight: normal;"
 
 def build_industry_grouped_grid(items):
     industry_dict = {}
     for item in items:
-        industry_dict.setdefault(item["industry"], []).append(item)
+        ind = item["industry"]
+        industry_dict.setdefault(ind, []).append(item)
 
     sections_html = ""
     for ind, stock_items in sorted(industry_dict.items()):
@@ -705,231 +770,457 @@ def build_industry_grouped_grid(items):
         min_ret = min(group_peak_rets)
         max_ret = max(group_peak_rets)
 
-        cards_html = ""
-        for item in stock_items:
-            t_safe = esc(item["ticker"])
-            name_safe = esc(item["name"])
-            notes_safe = esc(item["importance_notes"])
+        # Sort stocks inside each group closest-to-peak first
+        sorted_items = sorted(stock_items, key=lambda x: x["ret_peak_curr"], reverse=True)
 
-            style_1m = get_card_badge_style(item["ret_1m"])
-            style_3m = get_card_badge_style(item["ret_3m"])
-            style_6m = get_card_badge_style(item["ret_6mo"])
-            style_peak = get_card_badge_style(item["ret_peak_curr"])
+        cards_html = ""
+        for item in sorted_items:
+            t = html.escape(item["ticker"])
+            name = html.escape(item["name"])
+            notes = html.escape(item["importance_notes"])
+            closes_json = html.escape(json.dumps(item["chart_closes"]), quote=True)
+            dates_json = html.escape(json.dumps(item["chart_dates"]), quote=True)
+
+            r1m_cls = "badge-pos" if item["ret_1m"] > 0 else ("badge-neg" if item["ret_1m"] < 0 else "badge-neutral")
+            r3m_cls = "badge-pos" if item["ret_3m"] > 0 else ("badge-neg" if item["ret_3m"] < 0 else "badge-neutral")
+            r6m_cls = "badge-pos" if item["ret_6mo"] > 0 else ("badge-neg" if item["ret_6mo"] < 0 else "badge-neutral")
+            rpeak_cls = "badge-pos" if item["ret_peak_curr"] > 0 else ("badge-neg" if item["ret_peak_curr"] < 0 else "badge-neutral")
+
             header_style = get_header_bg_color(item["ret_peak_curr"], min_ret, max_ret)
 
-            # Match exact 10px top/bottom padding used by svg_points (range y=10..100 inside height=110)
-            start_y_coord = round(110.0 - (item["start_y_pct"] / 100.0) * 90.0 - 10.0, 1)
-
             month_lines_svg = "".join(
-                f'<line x1="{mx}" y1="0" x2="{mx}" y2="110" stroke="rgba(255,255,255,0.18)" stroke-dasharray="2,3" vector-effect="non-scaling-stroke"/>'
+                f'<line x1="{mx}" y1="0" x2="{mx}" y2="110" stroke="rgba(255,255,255,0.22)" stroke-dasharray="2,3"/>'
                 for mx in item["month_ends"]
             )
+            line_color = "#22c55e" if item["is_pos"] else "#ef4444"
 
             cards_html += f"""
             <div class="bottom-card">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-family:monospace; font-size:0.75rem; {header_style} padding:3px 6px; border-radius:4px;">
-                    <span style="color:#ffffff; font-weight:bold; text-shadow:0px 1px 2px rgba(0,0,0,0.9);">${t_safe}</span>
-                    <span class="card-hover-display" style="color:#ffffff; font-weight:bold; font-size:0.65rem; text-shadow:0px 1px 2px rgba(0,0,0,0.9);">Hover chart</span>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-family:monospace; font-size:0.78rem; {header_style} padding:4px 7px; border-radius:4px;">
+                    <span style="color:#ffffff; font-weight:bold; text-shadow:0px 1px 2px rgba(0,0,0,0.85);">${t}</span>
+                    <span class="card-hover-display" style="color:#f8fafc; font-weight:bold; font-size:0.68rem; text-shadow:0px 1px 2px rgba(0,0,0,0.85);">Hover chart</span>
                 </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px; gap:4px;">
-                    <span style="font-size:0.65rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="{name_safe}">{name_safe}</span>
-                    <div style="display:flex; gap:2px; flex-wrap:nowrap;">
-                        <span class="return-badge" style="font-size:0.55rem; padding:1px 4px; {style_1m}" title="1 Month Return">{item['ret_1m']:+.1f}% 1M</span>
-                        <span class="return-badge" style="font-size:0.55rem; padding:1px 4px; {style_3m}" title="3 Month Return">{item['ret_3m']:+.1f}% 3M</span>
-                        <span class="return-badge" style="font-size:0.55rem; padding:1px 4px; {style_6m}" title="6 Month Return">{item['ret_6mo']:+.1f}% 6M</span>
-                        <span class="return-badge" style="font-size:0.55rem; padding:1px 4px; {style_peak}" title="6M Highest Price to Current Return">{item['ret_peak_curr']:+.1f}% Peak</span>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px; flex-wrap:wrap;">
+                    <span style="font-size:0.68rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:45%;" title="{name}">{name}</span>
+                    <div style="display:flex; gap:3px; flex-wrap:wrap;">
+                        <span class="return-badge {r1m_cls}" style="font-size:0.58rem; padding:1px 4px; min-width:auto; background:rgba(0,0,0,0.6); font-weight:bold;" title="1 Month Return">{item['ret_1m']:+.1f}% 1M</span>
+                        <span class="return-badge {r3m_cls}" style="font-size:0.58rem; padding:1px 4px; min-width:auto; background:rgba(0,0,0,0.6); font-weight:bold;" title="3 Month Return">{item['ret_3m']:+.1f}% 3M</span>
+                        <span class="return-badge {r6m_cls}" style="font-size:0.58rem; padding:1px 4px; min-width:auto; background:rgba(0,0,0,0.6); font-weight:bold;" title="6 Month Return">{item['ret_6mo']:+.1f}% 6M</span>
+                        <span class="return-badge {rpeak_cls}" style="font-size:0.58rem; padding:1px 4px; min-width:auto; background:rgba(0,0,0,0.6); font-weight:bold;" title="6M Highest Price to Current Return">{item['ret_peak_curr']:+.1f}% Peak</span>
                     </div>
                 </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; font-family:monospace; font-size:0.7rem; margin-bottom:3px;">
-                    <span>Price: <strong>${item['price']:,.2f}</strong></span>
-                    <span style="color:var(--accent-yellow);">52W Pos: <strong>{item['pct']}%</strong></span>
+                <div style="display:flex; justify-content:space-between; align-items:center; font-family:monospace; font-size:0.72rem; margin-bottom:4px;">
+                    <span>Price: <strong>${item['price']:,.2f}</strong> <span style="color:var(--text-muted); font-size:0.62rem;">({item['d_start']} → {item['d_end']})</span></span>
+                    <span style="color:var(--accent-yellow);">52W Pos: <strong>{item['pct']:.1f}%</strong></span>
                 </div>
-                <div class="inline-chart-wrap" style="position:relative; width:100%; height:110px; background:var(--bg-dark); border-radius:4px; border:1px solid var(--border-color); overflow:hidden;">
-                    <svg class="inline-svg sync-group-{group_slug}" data-ticker="{t_safe}" viewBox="0 0 320 110" width="100%" height="100%" preserveAspectRatio="none" style="display:block; cursor: crosshair; touch-action: none;">
-                        <line x1="0" y1="27.5" x2="320" y2="27.5" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2,2" vector-effect="non-scaling-stroke"/>
-                        <line x1="0" y1="55.0" x2="320" y2="55.0" stroke="rgba(255,255,255,0.18)" stroke-dasharray="2,2" vector-effect="non-scaling-stroke"/>
-                        <line x1="0" y1="82.5" x2="320" y2="82.5" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2,2" vector-effect="non-scaling-stroke"/>
+                <div class="inline-chart-wrap">
+                    <svg class="inline-svg sync-group-{group_slug}" data-closes="{closes_json}" data-dates="{dates_json}" data-min="{item['p_min']}" data-max="{item['p_max']}" viewBox="0 0 320 110" width="100%" height="100%" preserveAspectRatio="none" style="display:block; cursor:crosshair; touch-action:none;">
+                        <line x1="0" y1="27.5" x2="320" y2="27.5" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
+                        <line x1="0" y1="55.0" x2="320" y2="55.0" stroke="rgba(255,255,255,0.20)" stroke-dasharray="2,2"/>
+                        <line x1="0" y1="82.5" x2="320" y2="82.5" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
                         {month_lines_svg}
-                        <line x1="0" y1="{start_y_coord}" x2="320" y2="{start_y_coord}" stroke="rgba(255,255,255,0.55)" stroke-dasharray="3,3" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
-                        <polyline fill="none" stroke="rgba(250, 204, 21, 0.65)" stroke-width="1.5" stroke-dasharray="3,2" vector-effect="non-scaling-stroke" points="{item['ma30_svg_points']}"/>
-                        <polyline fill="none" stroke="{'#22c55e' if item['is_pos'] else '#ef4444'}" stroke-width="2" vector-effect="non-scaling-stroke" points="{item['svg_points']}"/>
-                        <line class="inline-line-x" x1="0" y1="0" x2="0" y2="110" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" vector-effect="non-scaling-stroke" style="display: none;"/>
-                        <line class="inline-line-y" x1="0" y1="0" x2="320" y2="0" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" vector-effect="non-scaling-stroke" style="display: none;"/>
+                        <polyline fill="none" stroke="rgba(250, 204, 21, 0.7)" stroke-width="1.5" stroke-dasharray="3,2" points="{item['ma30_svg_points']}"/>
+                        <polyline fill="none" stroke="{line_color}" stroke-width="2" points="{item['svg_points']}"/>
+                        <line class="inline-line-x" x1="0" y1="0" x2="0" y2="110" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
+                        <line class="inline-line-y" x1="0" y1="0" x2="320" y2="0" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
+                        <circle class="inline-dot" cx="0" cy="0" r="3.5" fill="var(--accent-cyan)" stroke="#fff" stroke-width="1" style="display:none;"/>
                     </svg>
-                    <span class="chart-hl-label" style="top:3px; left:6px; color:#4ade80;">H: ${item['p_max']:,.2f}</span>
-                    <span class="chart-hl-label" style="bottom:3px; left:6px; color:#f87171;">L: ${item['p_min']:,.2f}</span>
-                    <div class="inline-dot"></div>
+                    <span class="chart-y-label" style="top:2px;">${item['p_max']:,.2f}</span>
+                    <span class="chart-y-label" style="bottom:2px;">${item['p_min']:,.2f}</span>
                 </div>
-                <div style="font-size:0.6rem; color:var(--text-muted); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="{notes_safe}">
-                    {notes_safe}
+                <div style="font-size:0.62rem; color:var(--text-muted); margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="{notes}">
+                    {notes}
                 </div>
             </div>
             """
 
         sections_html += f"""
-        <div style="margin-bottom: 14px;">
-            <div style="font-size: 0.9rem; color: var(--accent-cyan); font-weight: bold; margin-bottom: 6px; border-bottom: 1px solid var(--border-color); padding-bottom: 3px;">🏭 {esc(ind)} (Synchronized Group)</div>
+        <div style="margin-bottom: 16px;">
+            <div style="font-size: 0.9rem; color: var(--accent-cyan); font-weight: bold; margin-bottom: 6px; border-bottom: 1px solid var(--border-color); padding-bottom: 3px;">🏭 {html.escape(ind)} (Synchronized Group)</div>
             <div class="four-column-grid">{cards_html}</div>
         </div>
         """
     return sections_html
 
-table_header_html = """<thead><tr class="watchlist-row"><th class="col-ticker">Ticker</th><th class="col-bar" style="text-align:center;">Range Bar (33% & 66% Grids)<div class="axis-labels"><span>0%</span><span style="color:#a78bfa;">33%</span><span style="color:#a78bfa;">66%</span><span>100%</span></div></th><th class="col-low52" style="text-align:right;">52W Low</th><th class="col-price" style="text-align:right;">Price</th><th class="col-high52" style="text-align:right;">52W High</th><th class="col-mini-gauge" style="text-align:center;">52W Pos</th></tr></thead>"""
-earnings_header_html = """<thead><tr class="earnings-row"><th class="col-earn-ticker">Ticker</th><th class="col-earn-price" style="text-align:right;">Price</th><th class="col-earn-date">Date</th><th class="col-earn-status">Status</th><th class="col-earn-eps">EPS</th><th class="col-earn-move">Earnings Move ⚡</th></tr></thead>"""
-movers_header_html = """<thead><tr class="movers-row"><th class="col-movers-ticker">Ticker & Vol</th><th class="col-movers-score">Score ↓</th><th class="col-movers-combined">1D Return / Price</th><th class="col-movers-combined">10D Return / Price</th><th class="col-movers-combined">30D Return / Price</th></tr></thead>"""
-news_header_html = """<thead><tr class="news-row"><th class="col-news-ticker">Ticker</th><th class="col-news-headline">Latest Article Headline</th><th class="col-news-source">Source</th><th class="col-news-date">Published</th></tr></thead>"""
-master_header_html = """<thead><tr class="master-row"><th class="col-master-ticker">Ticker</th><th class="col-master-name">Company Name</th><th class="col-master-industry">Industry</th><th class="col-master-price" style="text-align:right;">Price</th><th class="col-master-cap" style="text-align:right;">Market Cap</th><th class="col-master-gauge" style="text-align:center;">52W Pos</th></tr></thead>"""
 
-condensed_css = f"""
-:root{{--bg-dark:#130924;--bg-card:#21123b;--bg-row-alt:#190d30;--text-main:#f8fafc;--text-muted:#a78bfa;--accent-cyan:#38bdf8;--accent-orange:#fb923c;--accent-yellow:#facc15;--accent-red:#ef4444;--accent-green:#22c55e;--border-color:#3b2063;--channel-bar:#582f91;}}
-*{{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}}
-body{{background-color:var(--bg-dark);color:var(--text-main);padding:8px 6px;font-size:0.72rem;line-height:1.15;}}
-.container{{width:99.5%;max-width:1920px;margin:0 auto;}}
-header{{padding-bottom:6px;border-bottom:1px solid var(--border-color);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;}}
-h1{{font-size:1.2rem;color:var(--accent-cyan);}}
-.header-meta{{display:flex;gap:16px;align-items:center;flex-wrap:wrap;}}
-.timestamp-banner{{background-color:rgba(56,189,248,0.1);color:var(--accent-cyan);border:1px solid rgba(56,189,248,0.25);padding:4px 10px;border-radius:4px;font-size:0.68rem;font-weight:600;display:inline-block;}}
+rows_left = build_watchlist_rows(data_left)
+rows_right = build_watchlist_rows(data_right)
+movers_rows = build_movers_rows(movers_list)
+earnings_rows = build_earnings_rows(earnings_list)
+news_rows = build_news_rows(news_list)
+master_ticker_rows = build_master_rows(master_by_ticker)
+master_industry_rows = build_master_rows(master_by_industry)
+industry_grid_html = build_industry_grouped_grid(master_list)
 
-.speed-dial-card{{background-color:var(--bg-card);border:1px solid var(--border-color);border-radius:6px;padding:6px 12px;display:flex;align-items:center;gap:12px;}}
-.speed-dial-container{{position:relative;width:60px;height:30px;overflow:hidden;}}
-.speed-dial-arc{{position:absolute;top:0;left:0;width:60px;height:60px;border-radius:50%;background:conic-gradient(from 270deg at 50% 50%, #22c55e 0deg, #facc15 90deg, #ef4444 180deg);clip-path:polygon(0 0, 100% 0, 100% 50%, 0 50%);}}
-.speed-dial-needle{{position:absolute;bottom:0;left:29px;width:2px;height:26px;background-color:#fff;transform-origin:bottom center;transform:rotate({needle_rotation:.1f}deg);transition:transform 0.5s ease;z-index:3;}}
-.speed-dial-pin{{position:absolute;bottom:-2px;left:26px;width:8px;height:8px;background-color:var(--accent-cyan);border-radius:50%;border:1px solid #fff;z-index:4;}}
-.speed-dial-info{{display:flex;flex-direction:column;font-size:0.68rem;font-weight:bold;}}
+table_header_html = '<thead><tr class="watchlist-row"><th class="col-ticker">Ticker</th><th class="col-bar" style="text-align:center;">Range Bar (33% &amp; 66% Grids)<div class="axis-labels"><span>0%</span><span style="color:#a78bfa;">33%</span><span style="color:#a78bfa;">66%</span><span>100%</span></div></th><th class="col-low52" style="text-align:right;">52W Low</th><th class="col-price" style="text-align:right;">Price</th><th class="col-high52" style="text-align:right;">52W High</th><th class="col-mini-gauge" style="text-align:center;">52W Pos</th></tr></thead>'
+movers_header_html = '<thead><tr class="movers-row"><th class="col-movers-ticker">Ticker &amp; Vol</th><th class="col-movers-score">Score ↓</th><th class="col-movers-combined">1D Return / Price</th><th class="col-movers-combined">10D Return / Price</th><th class="col-movers-combined">30D Return / Price</th></tr></thead>'
+earnings_header_html = '<thead><tr class="earnings-row"><th class="col-earn-ticker">Ticker</th><th class="col-earn-price" style="text-align:right;">Price</th><th class="col-earn-date">Date</th><th class="col-earn-status">Status</th><th class="col-earn-eps">EPS</th><th class="col-earn-move">Earnings Move ⚡</th></tr></thead>'
+news_header_html = '<thead><tr class="news-row"><th class="col-news-ticker">Ticker</th><th class="col-news-headline">Latest Article Headline</th><th class="col-news-source">Source</th><th class="col-news-date">Published (ET)</th></tr></thead>'
+master_header_html = '<thead><tr class="master-row"><th class="col-master-ticker">Ticker</th><th class="col-master-name">Company Name</th><th class="col-master-industry">Industry</th><th class="col-master-price" style="text-align:right;">Price</th><th class="col-master-cap" style="text-align:right;">Market Cap</th><th class="col-master-gauge" style="text-align:center;">52W Pos</th></tr></thead>'
 
-.legend-bar{{background-color:var(--bg-card);padding:5px 12px;border-radius:6px;border:1px solid var(--border-color);display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:0.72rem;}}
-.legend-item{{display:flex;align-items:center;gap:4px;font-weight:500;}}
-.dot-cyan{{width:7px;height:7px;background-color:var(--accent-cyan);border-radius:50%;display:inline-block;}}
-.bar-orange{{width:3px;height:9px;background-color:var(--accent-orange);display:inline-block;}}
-.diamond-yellow{{width:6px;height:6px;background-color:var(--accent-yellow);transform:rotate(45deg);display:inline-block;}}
-.line-dashed-yellow{{width:12px;height:0px;border-top:2px dashed rgba(250,204,21,0.85);display:inline-block;}}
-.square-red{{width:6px;height:6px;background-color:var(--accent-red);display:inline-block;}}
-.line-grid{{width:1px;height:10px;border-right:1px dashed var(--text-muted);display:inline-block;margin:0 1px;}}
-.dual-grid-wrapper{{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;}}
-.grid-column{{flex:1;background-color:var(--bg-card);border-radius:6px;border:1px solid var(--border-color);padding:3px;overflow-x:auto;}}
+# Safe JSON injection for client-side popups
+stock_data_js = json.dumps(popup_data_map).replace("</", "<\\/")
 
-.four-column-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}}
-.bottom-card{{background-color:var(--bg-card);border:1px solid var(--border-color);border-radius:6px;padding:8px;}}
-@media (max-width:1400px){{.four-column-grid{{grid-template-columns:repeat(2,1fr);}}}}
-@media (max-width:800px){{.four-column-grid{{grid-template-columns:1fr;}}}}
+# Plain string CSS (not an f-string) to prevent brace SyntaxErrors
+css_block = """
+:root {
+    --bg-dark: #130924;
+    --bg-card: #21123b;
+    --bg-row-alt: #190d30;
+    --text-main: #f8fafc;
+    --text-muted: #a78bfa;
+    --accent-cyan: #38bdf8;
+    --accent-orange: #fb923c;
+    --accent-yellow: #facc15;
+    --accent-red: #ef4444;
+    --accent-green: #22c55e;
+    --border-color: #3b2063;
+    --channel-bar: #582f91;
+}
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+body {
+    background-color: var(--bg-dark);
+    color: var(--text-main);
+    padding: 8px 6px;
+    font-size: 0.72rem;
+    line-height: 1.15;
+}
+.container {
+    width: 99.5%;
+    max-width: 1920px;
+    margin: 0 auto;
+}
+header {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-color);
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+h1 {
+    font-size: 1.2rem;
+    color: var(--accent-cyan);
+}
+.header-meta {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.timestamp-banner {
+    background-color: rgba(56, 189, 248, 0.1);
+    color: var(--accent-cyan);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    display: inline-block;
+}
+.speed-dial-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.speed-dial-container {
+    position: relative;
+    width: 60px;
+    height: 30px;
+    overflow: hidden;
+}
+.speed-dial-arc {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: conic-gradient(from 270deg at 50% 50%, #22c55e 0deg, #facc15 90deg, #ef4444 180deg);
+    clip-path: polygon(0 0, 100% 0, 100% 50%, 0 50%);
+}
+.speed-dial-needle {
+    position: absolute;
+    bottom: 0;
+    left: 29px;
+    width: 2px;
+    height: 26px;
+    background-color: #fff;
+    transform-origin: bottom center;
+    transition: transform 0.5s ease;
+    z-index: 3;
+}
+.speed-dial-pin {
+    position: absolute;
+    bottom: -2px;
+    left: 26px;
+    width: 8px;
+    height: 8px;
+    background-color: var(--accent-cyan);
+    border-radius: 50%;
+    border: 1px solid #fff;
+    z-index: 4;
+}
+.speed-dial-info {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.68rem;
+    font-weight: bold;
+    gap: 2px;
+}
+.legend-bar {
+    background-color: var(--bg-card);
+    padding: 5px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+    font-size: 0.72rem;
+}
+.legend-item { display: flex; align-items: center; gap: 4px; font-weight: 500; }
+.dot-cyan { width: 7px; height: 7px; background-color: var(--accent-cyan); border-radius: 50%; display: inline-block; }
+.bar-orange { width: 3px; height: 9px; background-color: var(--accent-orange); display: inline-block; }
+.diamond-yellow { width: 6px; height: 6px; background-color: var(--accent-yellow); transform: rotate(45deg); display: inline-block; }
+.square-red { width: 6px; height: 6px; background-color: var(--accent-red); display: inline-block; }
+.line-grid { width: 1px; height: 10px; border-right: 1px dashed var(--text-muted); display: inline-block; margin: 0 1px; }
 
-.chart-hl-label{{position:absolute;font-size:0.6rem;font-family:monospace;font-weight:bold;background:rgba(19,9,36,0.82);padding:0 4px;border-radius:2px;pointer-events:none;z-index:2;line-height:1.25;}}
-.inline-dot{{position:absolute;width:7px;height:7px;border-radius:50%;background:var(--accent-cyan);border:1px solid #fff;transform:translate(-50%,-50%);pointer-events:none;display:none;z-index:3;}}
+.dual-grid-wrapper {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin-bottom: 10px;
+}
+.grid-column {
+    flex: 1;
+    min-width: 0;
+    background-color: var(--bg-card);
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    padding: 3px;
+    overflow-x: auto;
+}
+@media (max-width: 1100px) {
+    .dual-grid-wrapper { flex-direction: column; }
+    .grid-column { width: 100%; }
+}
 
-table{{width:100%;border-collapse:collapse;text-align:left;table-layout:fixed;}}
-th{{background-color:#281545;padding:4px 6px;color:var(--text-muted);font-weight:600;border-bottom:1px solid var(--border-color);font-size:0.72rem;overflow:hidden;text-overflow:ellipsis;}}
-td{{padding:4px 6px;border-bottom:1px solid var(--border-color);vertical-align:middle;white-space:nowrap;font-size:0.72rem;overflow:hidden;text-overflow:ellipsis;}}
-tr:nth-child(even){{background-color:var(--bg-row-alt);}}
+table { width: 100%; border-collapse: collapse; text-align: left; table-layout: fixed; }
+th {
+    background-color: #281545;
+    padding: 4px 6px;
+    color: var(--text-muted);
+    font-weight: 600;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.72rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+td {
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--border-color);
+    vertical-align: middle;
+    white-space: nowrap;
+    font-size: 0.72rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+tr:nth-child(even) { background-color: var(--bg-row-alt); }
+.clickable-cell { cursor: pointer; }
+.clickable-cell:hover { background-color: rgba(56, 189, 248, 0.15); }
+.ticker-popup-link { color: var(--accent-cyan); text-decoration: none; }
 
-.clickable-cell{{cursor:pointer;}}
-.clickable-cell:hover{{background-color:rgba(56,189,248,0.15);}}
+.watchlist-row { display: table; width: 100%; table-layout: fixed; }
+.col-ticker { width: 70px; }
+.col-bar { width: auto; }
+.col-low52 { width: 85px; text-align: right; }
+.col-price { width: 85px; text-align: right; }
+.col-high52 { width: 85px; text-align: right; }
+.col-mini-gauge { width: 75px; text-align: center; }
 
-.watchlist-row{{display:table;width:100%;table-layout:fixed;}}
-.col-ticker{{width:70px;}}
-.col-bar{{width:auto;}}
-.col-low52{{width:85px;text-align:right;}}
-.col-price{{width:85px;text-align:right;}}
-.col-high52{{width:85px;text-align:right;}}
-.col-mini-gauge{{width:75px;text-align:center;}}
+.movers-row { display: table; width: 100%; table-layout: fixed; }
+.col-movers-ticker { width: 95px; }
+.col-movers-score { width: 55px; }
+.col-movers-combined { width: 135px; }
+.combined-cell { display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 4px; }
 
-.movers-row{{display:table;width:100%;table-layout:fixed;}}
-.col-movers-ticker{{width:90px;}}
-.col-movers-score{{width:55px;}}
-.col-movers-combined{{width:135px;}}
-.combined-cell{{display:flex;justify-content:space-between;align-items:center;width:100%;}}
-.vol-badge{{background:rgba(250,204,21,0.18);color:#facc15;border:1px solid rgba(250,204,21,0.4);padding:0 3px;border-radius:3px;font-size:0.6rem;font-weight:bold;}}
+.earnings-row { display: table; width: 100%; table-layout: fixed; }
+.col-earn-ticker { width: 65px; }
+.col-earn-price { width: 75px; text-align: right; }
+.col-earn-date { width: 125px; }
+.col-earn-status { width: 135px; }
+.col-earn-eps { width: 55px; }
+.col-earn-move { width: auto; }
 
-.earnings-row{{display:table;width:100%;table-layout:fixed;}}
-.col-earn-ticker{{width:65px;}}
-.col-earn-price{{width:75px;text-align:right;}}
-.col-earn-date{{width:125px;}}
-.col-earn-status{{width:100px;}}
-.col-earn-eps{{width:72px;}}
-.col-earn-move{{width:auto;}}
+.news-row { display: table; width: 100%; table-layout: fixed; }
+.col-news-ticker { width: 65px; }
+.col-news-headline { width: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.col-news-source { width: 110px; }
+.col-news-date { width: 100px; }
+.news-link { color: var(--text-main); text-decoration: none; font-weight: 500; }
+.news-link:hover { color: var(--accent-cyan); text-decoration: underline; }
 
-.news-row{{display:table;width:100%;table-layout:fixed;}}
-.col-news-ticker{{width:65px;}}
-.col-news-headline{{width:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}}
-.col-news-source{{width:100px;}}
-.col-news-date{{width:90px;}}
-.news-link{{color:var(--text-main);text-decoration:none;font-weight:500;}}
-.news-link:hover{{color:var(--accent-cyan);text-decoration:underline;}}
+.master-row { display: table; width: 100%; table-layout: fixed; }
+.col-master-ticker { width: 65px; }
+.col-master-name { width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.col-master-industry { width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.col-master-price { width: 85px; text-align: right; }
+.col-master-cap { width: 95px; text-align: right; }
+.col-master-gauge { width: 75px; text-align: center; }
 
-.master-row{{display:table;width:100%;table-layout:fixed;}}
-.col-master-ticker{{width:65px;}}
-.col-master-name{{width:150px;overflow:hidden;text-overflow:ellipsis;}}
-.col-master-industry{{width:150px;overflow:hidden;text-overflow:ellipsis;}}
-.col-master-price{{width:85px;text-align:right;}}
-.col-master-cap{{width:95px;text-align:right;}}
-.col-master-gauge{{width:75px;text-align:center;}}
+.range-bar-container {
+    position: relative;
+    width: 100%;
+    height: 5px;
+    background-color: var(--channel-bar);
+    border-radius: 3px;
+    margin: 2px 0;
+    overflow: visible;
+}
+.grid-line-33 { position: absolute; top: -3px; bottom: -3px; left: 33.33%; border-left: 1px dashed rgba(255,255,255,0.35); z-index: 1; pointer-events: none; }
+.grid-line-66 { position: absolute; top: -3px; bottom: -3px; left: 66.66%; border-left: 1px dashed rgba(255,255,255,0.35); z-index: 1; pointer-events: none; }
+.marker-cyan { position: absolute; top: -2px; width: 9px; height: 9px; background-color: var(--accent-cyan); border-radius: 50%; border: 1px solid #fff; transform: translateX(-50%); z-index: 4; }
+.marker-orange { position: absolute; top: -2.5px; width: 2.5px; height: 10px; background-color: var(--accent-orange); transform: translateX(-50%); z-index: 2; }
+.marker-yellow { position: absolute; top: -1px; width: 7px; height: 7px; background-color: var(--accent-yellow); transform: translateX(-50%) rotate(45deg); z-index: 3; border: 1px solid #000; }
+.marker-red { position: absolute; top: -1px; width: 7px; height: 7px; background-color: var(--accent-red); transform: translateX(-50%); z-index: 3; border: 1px solid #fff; }
 
-#sideSparklinePopup{{display:none;position:absolute;width:430px;background:var(--bg-card);border:1px solid var(--accent-cyan);border-radius:8px;padding:12px;box-shadow:0 8px 24px rgba(0,0,0,0.6);z-index:9999;}}
+.gauge-number { font-size: 0.72rem; font-weight: bold; }
+.axis-labels { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 0.62rem; margin-top: 1px; font-weight: 600; }
+.section-title { font-size: 1.0rem; color: var(--accent-yellow); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; font-weight: bold; }
 
-.range-bar-container{{position:relative;width:100%;height:5px;background-color:var(--channel-bar);border-radius:3px;margin:2px 0;overflow:visible;}}
-.grid-line-33{{position:absolute;top:-3px;bottom:-3px;left:33.33%;border-left:1px dashed rgba(255,255,255,0.35);z-index:1;pointer-events:none;}}
-.grid-line-66{{position:absolute;top:-3px;bottom:-3px;left:66.66%;border-left:1px dashed rgba(255,255,255,0.35);z-index:1;pointer-events:none;}}
-.marker-cyan{{position:absolute;top:-2px;width:9px;height:9px;background-color:var(--accent-cyan);border-radius:50%;border:1px solid #fff;transform:translateX(-50%);z-index:4;cursor:pointer;}}
-.marker-orange{{position:absolute;top:-2.5px;width:2.5px;height:10px;background-color:var(--accent-orange);transform:translateX(-50%);z-index:2;cursor:pointer;}}
-.marker-yellow{{position:absolute;top:-1px;width:7px;height:7px;background-color:var(--accent-yellow);transform:rotate(45deg);z-index:3;cursor:pointer;border:1px solid #000;}}
-.marker-red{{position:absolute;top:-1px;width:7px;height:7px;background-color:var(--accent-red);transform:translateX(-50%);z-index:3;cursor:pointer;border:1px solid #fff;}}
+.badge-reported { background-color: rgba(74,222,128,0.2); color: var(--accent-green); padding: 1px 5px; border-radius: 3px; font-weight: bold; font-size: 0.66rem; }
+.badge-confirmed { background-color: rgba(56,189,248,0.2); color: var(--accent-cyan); padding: 1px 5px; border-radius: 3px; font-weight: bold; font-size: 0.66rem; }
+.badge-unconfirmed { background-color: rgba(251,146,60,0.2); color: var(--accent-orange); padding: 1px 5px; border-radius: 3px; font-weight: bold; font-size: 0.66rem; }
+.badge-next-month { background-color: rgba(250,204,21,0.25); color: #facc15; border: 1px solid rgba(250,204,21,0.5); padding: 1px 5px; border-radius: 3px; font-weight: bold; font-size: 0.66rem; }
+.badge-month-after { background-color: rgba(74,222,128,0.25); color: #4ade80; border: 1px solid rgba(74,222,128,0.5); padding: 1px 5px; border-radius: 3px; font-weight: bold; font-size: 0.66rem; }
+.badge-upcoming {
+    background-color: rgba(244,63,94,0.28);
+    color: #fb7185;
+    border: 1px solid rgba(244,63,94,0.6);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-weight: bold;
+    font-size: 0.66rem;
+    animation: pulse-badge 1.8s infinite;
+}
+@keyframes pulse-badge {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.65; }
+}
 
-.gauge-number{{font-size:0.72rem;font-weight:bold;}}
-.axis-labels{{display:flex;justify-content:space-between;color:var(--text-muted);font-size:0.62rem;margin-top:1px;font-weight:600;}}
-.section-title{{font-size:1.05rem;color:var(--accent-yellow);margin-bottom:6px;display:flex;align-items:center;gap:6px;font-weight:bold;}}
-.badge-reported{{background-color:rgba(74,222,128,0.2);color:var(--accent-green);padding:1px 4px;border-radius:3px;font-weight:bold;font-size:0.68rem;}}
-.badge-confirmed{{background-color:rgba(56,189,248,0.2);color:var(--accent-cyan);padding:1px 4px;border-radius:3px;font-weight:bold;font-size:0.68rem;}}
-.badge-unconfirmed{{background-color:rgba(251,146,60,0.2);color:var(--accent-orange);padding:1px 4px;border-radius:3px;font-weight:bold;font-size:0.68rem;}}
-.badge-next-month{{background-color:rgba(250,204,21,0.25);color:#facc15;border:1px solid rgba(250,204,21,0.5);padding:1px 5px;border-radius:3px;font-weight:bold;font-size:0.68rem;}}
-.badge-month-after{{background-color:rgba(74,222,128,0.25);color:#4ade80;border:1px solid rgba(74,222,128,0.5);padding:1px 5px;border-radius:3px;font-weight:bold;font-size:0.68rem;}}
-.badge-upcoming{{background-color:rgba(244,63,94,0.25);color:#fb7185;border:1px solid rgba(244,63,94,0.5);padding:1px 5px;border-radius:3px;font-weight:bold;font-size:0.68rem;}}
-.return-badge{{padding:1px 4px;border-radius:3px;font-size:0.68rem;font-weight:600;display:inline-block;min-width:45px;text-align:center;}}
-.badge-pos{{background-color:rgba(74,222,128,0.18);color:var(--accent-green);border:1px solid rgba(74,222,128,0.3);}}
-.badge-strong-pos{{background-color:rgba(74,222,128,0.35);color:#22c55e;border:1px solid #4ade80;font-weight:bold;}}
-.badge-neg{{background-color:rgba(251,146,60,0.25);color:var(--accent-orange);border:1px solid rgba(251,146,60,0.4);}}
-.badge-strong-neg{{background-color:rgba(239,68,68,0.3);color:#f87171;border:1px solid #ef4444;font-weight:bold;}}
-.badge-neutral{{background:transparent;color:var(--text-main);border:1px solid transparent;font-weight:normal;}}
-.price-col{{color:var(--text-muted);font-size:0.68rem;font-weight:500;font-family:monospace;text-align:right;}}
-.month-pill{{display:inline-block;padding:1px 4px;border-radius:3px;font-size:0.62rem;font-weight:bold;margin-right:3px;text-transform:uppercase;}}
-.month-pill.m-shade-1{{background-color:rgba(56,189,248,0.25);color:#38bdf8;border:1px solid rgba(56,189,248,0.4);}}
-.month-pill.m-shade-2{{background-color:rgba(167,139,250,0.25);color:#a78bfa;border:1px solid rgba(167,139,250,0.4);}}
-.month-pill.m-shade-3{{background-color:rgba(250,204,21,0.25);color:#facc15;border:1px solid rgba(250,204,21,0.4);}}
-.month-pill.m-shade-4{{background-color:rgba(251,146,60,0.25);color:#fb923c;border:1px solid rgba(251,146,60,0.4);}}
-.month-pill.m-shade-tbd{{background-color:rgba(100,116,139,0.25);color:#94a3b8;border:1px solid rgba(100,116,139,0.4);}}
+.vol-badge {
+    background-color: rgba(250,204,21,0.2);
+    color: var(--accent-yellow);
+    border: 1px solid rgba(250,204,21,0.45);
+    border-radius: 3px;
+    padding: 0 3px;
+    font-size: 0.6rem;
+    font-weight: bold;
+}
+.return-badge {
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 0.66rem;
+    font-weight: 600;
+    display: inline-block;
+    min-width: 56px;
+    text-align: center;
+}
+.badge-pos { background-color: rgba(0, 0, 0, 0.45); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.5); font-weight: bold; }
+.badge-strong-pos { background-color: rgba(74, 222, 128, 0.35); color: #4ade80; border: 1px solid #4ade80; font-weight: bold; }
+.badge-neg { background-color: rgba(248, 113, 113, 0.18); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.35); }
+.badge-strong-neg { background-color: rgba(248, 113, 113, 0.35); color: #ef4444; border: 1px solid #f87171; font-weight: bold; }
+.badge-neutral { background: transparent; color: var(--text-main); border: 1px solid transparent; font-weight: normal; }
+.price-col { color: var(--text-muted); font-size: 0.68rem; font-weight: 500; font-family: monospace; text-align: right; }
+
+.month-pill { display: inline-block; padding: 1px 4px; border-radius: 3px; font-size: 0.62rem; font-weight: bold; margin-right: 3px; text-transform: uppercase; }
+.month-pill.m-shade-1 { background-color: rgba(56,189,248,0.25); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); }
+.month-pill.m-shade-2 { background-color: rgba(167,139,250,0.25); color: #a78bfa; border: 1px solid rgba(167,139,250,0.4); }
+.month-pill.m-shade-3 { background-color: rgba(250,204,21,0.25); color: #facc15; border: 1px solid rgba(250,204,21,0.4); }
+.month-pill.m-shade-4 { background-color: rgba(251,146,60,0.25); color: #fb923c; border: 1px solid rgba(251,146,60,0.4); }
+
+/* Bottom Pane: 2 Charts Per Row (1 on mobile) */
+.four-column-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+}
+@media (max-width: 768px) {
+    .four-column-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.bottom-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 8px;
+    min-width: 0;
+}
+.inline-chart-wrap {
+    position: relative;
+    width: 100%;
+    height: 140px;
+    background: var(--bg-dark);
+    border-radius: 4px;
+    border: 1px solid var(--border-color);
+    overflow: hidden;
+}
+.chart-y-label {
+    position: absolute;
+    right: 4px;
+    font-size: 0.56rem;
+    font-family: monospace;
+    color: rgba(248, 250, 252, 0.55);
+    pointer-events: none;
+    text-shadow: 0 1px 2px #000;
+}
+
+/* Floating Side Popup Card */
+#sideSparklinePopup {
+    display: none;
+    position: absolute;
+    width: 400px;
+    max-width: calc(100vw - 24px);
+    background: var(--bg-card);
+    border: 1px solid var(--accent-cyan);
+    border-radius: 8px;
+    padding: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
+    z-index: 9999;
+}
 """
 
-# Safe JSON embedding (no NaN/Infinity, prevent </script> breakouts)
-safe_stock_data_json = json.dumps(stock_data_map, allow_nan=False).replace("</", "<\\/")
-
-js_code = r"""
+# Plain string JS (not an f-string) to prevent ternary/template SyntaxErrors
+js_block = """
+<script>
 const STOCK_DATA = __STOCK_DATA_JSON__;
+
 let popCloses = [];
 let popDates = [];
+let popMin = 0;
+let popMax = 0;
 
-function fmtPrice(val) {
-    const num = Number(val);
-    if (!Number.isFinite(num)) return '0.00';
-    return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function getHighContrastBadgeStyle(pct) {
-    if (pct > 0) {
-        return { bg: 'rgba(0,0,0,0.65)', color: '#4ade80', border: '1px solid rgba(74,222,128,0.6)' };
-    }
-    if (pct < 0) {
-        return { bg: 'rgba(0,0,0,0.65)', color: '#f87171', border: '1px solid rgba(248,113,113,0.6)' };
-    }
-    return { bg: 'rgba(0,0,0,0.65)', color: '#f8fafc', border: '1px solid rgba(255,255,255,0.3)' };
-}
-
-function createBadgeEl(val, label) {
-    const num = Number(val) || 0;
+function formatBadgeHTML(val, label) {
+    const num = parseFloat(val) || 0;
     const sign = num > 0 ? '+' : '';
-    const span = document.createElement('span');
-    span.className = 'return-badge ' + (num > 0 ? 'badge-pos' : (num < 0 ? 'badge-neg' : 'badge-neutral'));
-    span.style.fontSize = '0.58rem';
-    span.style.padding = '1px 4px';
-    span.textContent = sign + num.toFixed(1) + '% ' + label;
-    return span;
+    const cls = num > 0 ? 'badge-pos' : (num < 0 ? 'badge-neg' : 'badge-neutral');
+    return '<span class="return-badge ' + cls + '" style="font-size:0.58rem; padding:1px 4px; min-width:auto;">' +
+        sign + num.toFixed(1) + '% ' + label + '</span>';
 }
 
 function showSidePopup(event, ticker) {
@@ -940,110 +1231,83 @@ function showSidePopup(event, ticker) {
     const popup = document.getElementById('sideSparklinePopup');
     popCloses = Array.isArray(d.closes) ? d.closes : [];
     popDates = Array.isArray(d.dates) ? d.dates : [];
+    popMin = parseFloat(d.pMinRaw) || 0;
+    popMax = parseFloat(d.pMaxRaw) || 0;
 
-    document.getElementById('popTicker').textContent = '$' + d.ticker + ' (' + d.name + ')';
+    document.getElementById('popTicker').innerText = '$' + d.ticker + ' (' + d.name + ')';
+    document.getElementById('popInfo').innerHTML =
+        'Ind: <b>' + d.industry + '</b><br>Price: <b>$' + d.price + '</b> | 52W: <b>' + d.pct + '%</b> | Vol: <b>' + d.vol + 'x</b>';
+    document.getElementById('popHoverTip').innerText = 'Hover or Tap chart for price & date';
+    document.getElementById('popImportance').innerHTML = '<b>Technical Highlights:</b><br>' + d.importanceNotes;
 
-    // Safe DOM assembly (no untrusted innerHTML)
-    const infoEl = document.getElementById('popInfo');
-    infoEl.textContent = '';
-    infoEl.appendChild(document.createTextNode('Ind: '));
-    const indB = document.createElement('b');
-    indB.textContent = d.industry;
-    infoEl.appendChild(indB);
-    infoEl.appendChild(document.createElement('br'));
-    infoEl.appendChild(document.createTextNode('Price: '));
-    const priceB = document.createElement('b');
-    priceB.textContent = '$' + fmtPrice(d.price);
-    infoEl.appendChild(priceB);
-    infoEl.appendChild(document.createTextNode(' | 52W: '));
-    const pctB = document.createElement('b');
-    pctB.textContent = d.pct + '%';
-    infoEl.appendChild(pctB);
-    infoEl.appendChild(document.createTextNode(' | Vol: '));
-    const volB = document.createElement('b');
-    volB.textContent = d.vol_ratio + 'x';
-    infoEl.appendChild(volB);
+    document.getElementById('popReturnsContainer').innerHTML =
+        formatBadgeHTML(d.ret1m, '1M') + ' ' +
+        formatBadgeHTML(d.ret3m, '3M') + ' ' +
+        formatBadgeHTML(d.ret6mo, '6M') + ' ' +
+        formatBadgeHTML(d.retPeakCurr, 'Peak');
 
-    document.getElementById('popHoverTip').textContent = 'Hover or Tap chart for price & date';
-
-    const impEl = document.getElementById('popImportance');
-    impEl.textContent = '';
-    const impB = document.createElement('b');
-    impB.textContent = 'Importance Highlights:';
-    impEl.appendChild(impB);
-    impEl.appendChild(document.createElement('br'));
-    impEl.appendChild(document.createTextNode(d.importance_notes));
-
-    const retContainer = document.getElementById('popReturnsContainer');
-    retContainer.textContent = '';
-    retContainer.appendChild(createBadgeEl(d.ret_1m, '1M'));
-    retContainer.appendChild(createBadgeEl(d.ret_3m, '3M'));
-    retContainer.appendChild(createBadgeEl(d.ret_6mo, '6M'));
-    retContainer.appendChild(createBadgeEl(d.ret_peak_curr, 'Peak'));
-
-    // Render monthly boundary dividers inside popup SVG
-    const monthLinesG = document.getElementById('popMonthLines');
-    if (monthLinesG) {
-        monthLinesG.textContent = '';
-        const ns = 'http://www.w3.org/2000/svg';
-        (d.month_ends || []).forEach(mx => {
-            const line = document.createElementNS(ns, 'line');
-            line.setAttribute('x1', mx);
-            line.setAttribute('y1', '0');
-            line.setAttribute('x2', mx);
-            line.setAttribute('y2', '110');
-            line.setAttribute('stroke', 'rgba(255,255,255,0.18)');
-            line.setAttribute('stroke-dasharray', '2,3');
-            monthLinesG.appendChild(line);
-        });
-    }
-
-    // Match 10px top/bottom padding used by Python svg_points
-    const chartHeight = 110;
-    const lineY = chartHeight - (parseFloat(d.start_y_pct) / 100) * (chartHeight - 20) - 10;
     const baseLine = document.getElementById('popBaseLine');
     if (baseLine) {
-        baseLine.setAttribute('y1', lineY.toFixed(1));
-        baseLine.setAttribute('y2', lineY.toFixed(1));
+        baseLine.setAttribute('y1', d.startY);
+        baseLine.setAttribute('y2', d.startY);
+    }
+
+    const monthGroup = document.getElementById('popMonthLines');
+    if (monthGroup) {
+        let lines = '';
+        (d.monthEnds || []).forEach(function(mx) {
+            lines += '<line x1="' + mx + '" y1="0" x2="' + mx + '" y2="110" stroke="rgba(255,255,255,0.22)" stroke-dasharray="2,3"/>';
+        });
+        monthGroup.innerHTML = lines;
     }
 
     const polyline = document.getElementById('popPolyline');
     if (polyline) {
-        polyline.setAttribute('points', d.svg_points || '');
-        polyline.setAttribute('stroke', d.is_pos ? '#22c55e' : '#ef4444');
+        polyline.setAttribute('points', d.svgPoints || '');
+        polyline.setAttribute('stroke', d.isPos ? '#22c55e' : '#ef4444');
     }
 
     const maPolyline = document.getElementById('popMAPolyline');
     if (maPolyline) {
-        maPolyline.setAttribute('points', d.ma30_svg_points || '');
+        maPolyline.setAttribute('points', d.ma30SvgPoints || '');
     }
 
-    document.getElementById('labelMax').textContent = '$' + fmtPrice(d.p_max);
-    document.getElementById('labelMid').textContent = '$' + fmtPrice(d.p_mid);
-    document.getElementById('labelMin').textContent = '$' + fmtPrice(d.p_min);
-    document.getElementById('popLabelHighIn').textContent = 'H: $' + fmtPrice(d.p_max);
-    document.getElementById('popLabelLowIn').textContent = 'L: $' + fmtPrice(d.p_min);
-    document.getElementById('labelStart').textContent = d.d_start;
-    document.getElementById('labelMidDate').textContent = d.d_mid;
-    document.getElementById('labelEnd').textContent = d.d_end;
+    document.getElementById('labelMax').innerText = '$' + d.pMax;
+    document.getElementById('labelMid').innerText = '$' + d.pMid;
+    document.getElementById('labelMin').innerText = '$' + d.pMin;
+    document.getElementById('labelStart').innerText = d.dStart;
+    document.getElementById('labelMidDate').innerText = d.dMid;
+    document.getElementById('labelEnd').innerText = d.dEnd;
     document.getElementById('popYahooLink').href = 'https://finance.yahoo.com/quote/' + encodeURIComponent(d.ticker);
 
-    document.getElementById('hoverLineX').style.display = 'none';
-    document.getElementById('hoverLineY').style.display = 'none';
-    document.getElementById('hoverDot').style.display = 'none';
+    const hoverLineX = document.getElementById('hoverLineX');
+    const hoverLineY = document.getElementById('hoverLineY');
+    const hoverDot = document.getElementById('hoverDot');
+    if (hoverLineX) hoverLineX.style.display = 'none';
+    if (hoverLineY) hoverLineY.style.display = 'none';
+    if (hoverDot) hoverDot.style.display = 'none';
 
     popup.style.display = 'block';
 
     const cellRect = event.currentTarget.getBoundingClientRect();
-    const popupWidth = popup.offsetWidth || 430;
+    const popupWidth = popup.offsetWidth || 400;
+    const popupHeight = popup.offsetHeight || 290;
+
     let leftPos = window.scrollX + cellRect.right + 12;
     if (leftPos + popupWidth > window.innerWidth + window.scrollX) {
         leftPos = window.scrollX + cellRect.left - popupWidth - 12;
-        if (leftPos < window.scrollX) {
-            leftPos = window.scrollX + 12;
+        if (leftPos < window.scrollX + 8) {
+            leftPos = window.scrollX + Math.max(8, (window.innerWidth - popupWidth) / 2);
         }
     }
-    popup.style.top = (window.scrollY + cellRect.top) + 'px';
+
+    let topPos = window.scrollY + cellRect.top;
+    const maxTop = window.scrollY + window.innerHeight - popupHeight - 12;
+    if (topPos > maxTop) {
+        topPos = Math.max(window.scrollY + 8, maxTop);
+    }
+
+    popup.style.top = topPos + 'px';
     popup.style.left = leftPos + 'px';
 }
 
@@ -1054,57 +1318,49 @@ function updatePopCrosshair(clientX) {
     const hoverDot = document.getElementById('hoverDot');
     const hoverTip = document.getElementById('popHoverTip');
 
-    if (!svg || !popCloses || popCloses.length === 0) return;
+    if (!svg || !popCloses || popCloses.length < 2) return;
+
     const rect = svg.getBoundingClientRect();
     if (rect.width === 0) return;
 
+    const mouseX = Math.max(0, Math.min(clientX - rect.left, rect.width));
     const svgWidth = 320;
     const svgHeight = 110;
-    const mouseX = Math.max(0, Math.min(clientX - rect.left, rect.width));
-    const xRatio = mouseX / rect.width;
-    const denom = Math.max(1, popCloses.length - 1);
-    const index = Math.max(0, Math.min(Math.round(xRatio * denom), popCloses.length - 1));
+
+    let index = Math.round((mouseX / rect.width) * (popCloses.length - 1));
+    index = Math.max(0, Math.min(index, popCloses.length - 1));
 
     const val = popCloses[index];
-    if (typeof val !== 'number' || !Number.isFinite(val)) return;
-
     const dateStr = popDates[index] || 'Recent';
     const currentPrice = popCloses[popCloses.length - 1];
     const retToCurrent = val > 0 ? ((currentPrice - val) / val) * 100 : 0.0;
     const retSign = retToCurrent >= 0 ? '+' : '';
-    const colorVar = retToCurrent >= 0 ? 'var(--accent-green)' : 'var(--accent-orange)';
+    const colorVar = retToCurrent >= 0 ? 'var(--accent-green)' : 'var(--accent-red)';
 
-    // Use unrounded closes min/max so dot tracks the SVG polyline exactly
-    const minVal = Math.min(...popCloses);
-    const maxVal = Math.max(...popCloses);
-    const xCoord = (index / denom) * svgWidth;
-    const yCoord = (maxVal === minVal)
-        ? (svgHeight / 2)
-        : (svgHeight - ((val - minVal) / (maxVal - minVal)) * (svgHeight - 20) - 10);
+    const xCoord = (index / (popCloses.length - 1)) * svgWidth;
+    const cRange = (popMax !== popMin) ? (popMax - popMin) : 1.0;
+    const yCoord = svgHeight - ((val - popMin) / cRange) * (svgHeight - 20) - 10;
 
-    hoverLineX.setAttribute('x1', xCoord);
-    hoverLineX.setAttribute('x2', xCoord);
-    hoverLineX.style.display = 'block';
-
-    hoverLineY.setAttribute('y1', yCoord);
-    hoverLineY.setAttribute('y2', yCoord);
-    hoverLineY.style.display = 'block';
-
-    hoverDot.setAttribute('cx', xCoord);
-    hoverDot.setAttribute('cy', yCoord);
-    hoverDot.style.display = 'block';
-
-    hoverTip.textContent = '';
-    hoverTip.appendChild(document.createTextNode(dateStr + ' : '));
-    const valB = document.createElement('b');
-    valB.textContent = '$' + fmtPrice(val);
-    hoverTip.appendChild(valB);
-    hoverTip.appendChild(document.createTextNode(' (Return to Current: '));
-    const retSpan = document.createElement('span');
-    retSpan.style.color = colorVar;
-    retSpan.textContent = retSign + retToCurrent.toFixed(2) + '%';
-    hoverTip.appendChild(retSpan);
-    hoverTip.appendChild(document.createTextNode(')'));
+    if (hoverLineX) {
+        hoverLineX.setAttribute('x1', xCoord);
+        hoverLineX.setAttribute('x2', xCoord);
+        hoverLineX.style.display = 'block';
+    }
+    if (hoverLineY) {
+        hoverLineY.setAttribute('y1', yCoord);
+        hoverLineY.setAttribute('y2', yCoord);
+        hoverLineY.style.display = 'block';
+    }
+    if (hoverDot) {
+        hoverDot.setAttribute('cx', xCoord);
+        hoverDot.setAttribute('cy', yCoord);
+        hoverDot.style.display = 'block';
+    }
+    if (hoverTip) {
+        hoverTip.innerHTML =
+            dateStr + ' : <b>$' + val.toFixed(2) + '</b> (Return to Current: <span style="color:' +
+            colorVar + '">' + retSign + retToCurrent.toFixed(2) + '%</span>)';
+    }
 }
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -1120,81 +1376,73 @@ document.addEventListener('DOMContentLoaded', function() {
             if (hoverLineX) hoverLineX.style.display = 'none';
             if (hoverLineY) hoverLineY.style.display = 'none';
             if (hoverDot) hoverDot.style.display = 'none';
-            if (hoverTip) hoverTip.textContent = 'Hover or Tap chart for price & date';
+            if (hoverTip) hoverTip.innerText = 'Hover or Tap chart for price & date';
         });
-        svg.addEventListener('touchstart', function(e) { if (e.touches.length > 0) updatePopCrosshair(e.touches[0].clientX); }, { passive: true });
-        svg.addEventListener('touchmove', function(e) { if (e.touches.length > 0) updatePopCrosshair(e.touches[0].clientX); }, { passive: true });
+        svg.addEventListener('touchstart', function(e) {
+            if (e.touches.length > 0) updatePopCrosshair(e.touches[0].clientX);
+        }, { passive: true });
+        svg.addEventListener('touchmove', function(e) {
+            if (e.touches.length > 0) updatePopCrosshair(e.touches[0].clientX);
+        }, { passive: true });
     }
 
+    const allInlineSvgs = document.querySelectorAll('.inline-svg');
     const groupMap = {};
-    document.querySelectorAll('.inline-svg').forEach(svgEl => {
-        const groupClass = Array.from(svgEl.classList).find(c => c.startsWith('sync-group-'));
+    allInlineSvgs.forEach(function(svgEl) {
+        const groupClass = Array.from(svgEl.classList).find(function(c) { return c.startsWith('sync-group-'); });
         if (groupClass) {
             if (!groupMap[groupClass]) groupMap[groupClass] = [];
             groupMap[groupClass].push(svgEl);
         }
     });
 
-    Object.keys(groupMap).forEach(groupKey => {
+    Object.keys(groupMap).forEach(function(groupKey) {
         const groupSvgs = groupMap[groupKey];
 
-        groupSvgs.forEach(svgEl => {
-            const ticker = svgEl.getAttribute('data-ticker');
-            const srcData = STOCK_DATA[ticker];
-            const closes = (srcData && Array.isArray(srcData.closes)) ? srcData.closes : [];
-            const dates = (srcData && Array.isArray(srcData.dates)) ? srcData.dates : [];
+        groupSvgs.forEach(function(svgEl) {
+            let closes = [];
+            try {
+                closes = JSON.parse(svgEl.getAttribute('data-closes') || '[]');
+            } catch (e) {}
 
             function applySync(clientX) {
-                if (!closes || closes.length === 0) return;
+                if (!closes || closes.length < 2) return;
                 const rect = svgEl.getBoundingClientRect();
                 if (rect.width === 0) return;
 
                 const mouseX = Math.max(0, Math.min(clientX - rect.left, rect.width));
-                const xRatio = mouseX / rect.width;
-                const srcDenom = Math.max(1, closes.length - 1);
-                const srcIdx = Math.max(0, Math.min(Math.round(xRatio * srcDenom), closes.length - 1));
-                const targetDate = dates[srcIdx] || null;
+                let index = Math.round((mouseX / rect.width) * (closes.length - 1));
+                index = Math.max(0, Math.min(index, closes.length - 1));
 
-                groupSvgs.forEach(otherSvg => {
-                    const oTicker = otherSvg.getAttribute('data-ticker');
-                    const oData = STOCK_DATA[oTicker];
-                    const oCloses = (oData && Array.isArray(oData.closes)) ? oData.closes : [];
-                    const oDates = (oData && Array.isArray(oData.dates)) ? oData.dates : [];
-                    if (oCloses.length === 0) return;
+                groupSvgs.forEach(function(otherSvg) {
+                    let oCloses = [];
+                    let oDates = [];
+                    const oMin = parseFloat(otherSvg.getAttribute('data-min')) || 0;
+                    const oMax = parseFloat(otherSvg.getAttribute('data-max')) || 0;
+                    try {
+                        oCloses = JSON.parse(otherSvg.getAttribute('data-closes') || '[]');
+                        oDates = JSON.parse(otherSvg.getAttribute('data-dates') || '[]');
+                    } catch (e) {}
+                    if (oCloses.length < 2) return;
 
-                    const oWrap = otherSvg.closest('.inline-chart-wrap');
+                    const oLineX = otherSvg.querySelector('.inline-line-x');
+                    const oLineY = otherSvg.querySelector('.inline-line-y');
+                    const oDot = otherSvg.querySelector('.inline-dot');
                     const oCardBox = otherSvg.closest('.bottom-card');
-                    if (!oWrap || !oCardBox) return;
+                    const oDisplayHeader = oCardBox ? oCardBox.querySelector('.card-hover-display') : null;
 
-                    // Prefer exact trading date alignment across group members; fall back to ratio
-                    const oDenom = Math.max(1, oCloses.length - 1);
-                    let mappedIdx = (targetDate && oDates.length === oCloses.length) ? oDates.indexOf(targetDate) : -1;
-                    if (mappedIdx === -1) {
-                        mappedIdx = Math.max(0, Math.min(Math.round(xRatio * oDenom), oCloses.length - 1));
-                    }
-
+                    const mappedIdx = Math.min(index, oCloses.length - 1);
                     const oVal = oCloses[mappedIdx];
-                    if (typeof oVal !== 'number' || !Number.isFinite(oVal)) return;
-
                     const oDateStr = oDates[mappedIdx] || 'Recent';
                     const endVal = oCloses[oCloses.length - 1];
                     const pctChange = oVal > 0 ? ((endVal - oVal) / oVal) * 100 : 0.0;
                     const retSign = pctChange >= 0 ? '+' : '';
-                    const pill = getHighContrastBadgeStyle(pctChange);
+                    const retStr = retSign + pctChange.toFixed(1) + '%';
+                    const colorStyle = pctChange > 0 ? 'color:#4ade80;' : (pctChange < 0 ? 'color:#f87171;' : 'color:#f8fafc;');
 
-                    const svgWidth = 320;
-                    const svgHeight = 110;
-                    const oMin = Math.min(...oCloses);
-                    const oMax = Math.max(...oCloses);
-                    const xCoord = (mappedIdx / oDenom) * svgWidth;
-                    const yCoord = (oMax === oMin)
-                        ? (svgHeight / 2)
-                        : (svgHeight - ((oVal - oMin) / (oMax - oMin)) * (svgHeight - 20) - 10);
-
-                    const oLineX = otherSvg.querySelector('.inline-line-x');
-                    const oLineY = otherSvg.querySelector('.inline-line-y');
-                    const oDot = oWrap.querySelector('.inline-dot');
-                    const oDisplayHeader = oCardBox.querySelector('.card-hover-display');
+                    const xCoord = (mappedIdx / (oCloses.length - 1)) * 320;
+                    const cRange = (oMax !== oMin) ? (oMax - oMin) : 1.0;
+                    const yCoord = 110 - ((oVal - oMin) / cRange) * 90 - 10;
 
                     if (oLineX) {
                         oLineX.setAttribute('x1', xCoord);
@@ -1207,48 +1455,41 @@ document.addEventListener('DOMContentLoaded', function() {
                         oLineY.style.display = 'block';
                     }
                     if (oDot) {
-                        oDot.style.left = (xCoord / svgWidth * 100) + '%';
-                        oDot.style.top = (yCoord / svgHeight * 100) + '%';
+                        oDot.setAttribute('cx', xCoord);
+                        oDot.setAttribute('cy', yCoord);
                         oDot.style.display = 'block';
                     }
                     if (oDisplayHeader) {
-                        oDisplayHeader.textContent = '';
-                        oDisplayHeader.style.color = '#ffffff';
-                        oDisplayHeader.appendChild(document.createTextNode(oDateStr + ' : $' + fmtPrice(oVal) + ' '));
-                        const badge = document.createElement('span');
-                        badge.className = 'return-badge';
-                        badge.style.fontSize = '0.58rem';
-                        badge.style.padding = '0 4px';
-                        badge.style.minWidth = 'auto';
-                        badge.style.background = pill.bg;
-                        badge.style.color = pill.color;
-                        badge.style.border = pill.border;
-                        badge.textContent = retSign + pctChange.toFixed(1) + '%';
-                        oDisplayHeader.appendChild(badge);
+                        oDisplayHeader.innerHTML =
+                            oDateStr + ' : <span style="color:#ffffff;">$' + oVal.toFixed(2) +
+                            '</span> (<span style="font-weight:bold; ' + colorStyle + '">' + retStr + '</span>)';
                     }
                 });
             }
 
             svgEl.addEventListener('mousemove', function(e) { applySync(e.clientX); });
             svgEl.addEventListener('mouseleave', function() {
-                groupSvgs.forEach(otherSvg => {
+                groupSvgs.forEach(function(otherSvg) {
                     const lx = otherSvg.querySelector('.inline-line-x');
                     const ly = otherSvg.querySelector('.inline-line-y');
-                    const wrap = otherSvg.closest('.inline-chart-wrap');
-                    const dot = wrap ? wrap.querySelector('.inline-dot') : null;
+                    const dot = otherSvg.querySelector('.inline-dot');
                     if (lx) lx.style.display = 'none';
                     if (ly) ly.style.display = 'none';
                     if (dot) dot.style.display = 'none';
-                    const card = otherSvg.closest('.bottom-card');
-                    const headerEl = card ? card.querySelector('.card-hover-display') : null;
+                    const cardBox = otherSvg.closest('.bottom-card');
+                    const headerEl = cardBox ? cardBox.querySelector('.card-hover-display') : null;
                     if (headerEl) {
-                        headerEl.textContent = 'Hover chart';
-                        headerEl.style.color = '#ffffff';
+                        headerEl.innerHTML = 'Hover chart';
+                        headerEl.style.color = '#f8fafc';
                     }
                 });
             });
-            svgEl.addEventListener('touchstart', function(e) { if (e.touches.length > 0) applySync(e.touches[0].clientX); }, { passive: true });
-            svgEl.addEventListener('touchmove', function(e) { if (e.touches.length > 0) applySync(e.touches[0].clientX); }, { passive: true });
+            svgEl.addEventListener('touchstart', function(e) {
+                if (e.touches.length > 0) applySync(e.touches[0].clientX);
+            }, { passive: true });
+            svgEl.addEventListener('touchmove', function(e) {
+                if (e.touches.length > 0) applySync(e.touches[0].clientX);
+            }, { passive: true });
         });
     });
 });
@@ -1259,183 +1500,199 @@ function closeSidePopup() {
 
 window.addEventListener('click', function(e) {
     const popup = document.getElementById('sideSparklinePopup');
-    if (popup && !popup.contains(e.target)) {
+    if (popup && popup.style.display === 'block' && !popup.contains(e.target)) {
         popup.style.display = 'none';
     }
 });
-""".replace("__STOCK_DATA_JSON__", safe_stock_data_json)
+</script>
+""".replace("__STOCK_DATA_JSON__", stock_data_js)
 
-mid_news = (len(news_list) + 1) // 2
-news_left, news_right = news_list[:mid_news], news_list[mid_news:]
-
-html_content = f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Jacob's Stock Dashboard - {today.strftime('%b %d, %Y')}</title><style>{condensed_css}</style></head>
-<body><div class="container"><header>
-    <div><h1>📊 Jacob's Technical Watchlist & Market Dashboard</h1></div>
-    <div class="header-meta">
-        <div class="timestamp-banner">⏱️ {esc(generation_timestamp_str)}</div>
-        <div class="speed-dial-card">
+html_content = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jacob's Stock Dashboard — {today.strftime('%Y-%m-%d')}</title>
+    <style>{css_block}</style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div>
+            <h1>📈 Jacob's Stock Watchlist &amp; Technical Dashboard</h1>
+            <div class="header-meta" style="margin-top:4px;">
+                <span class="timestamp-banner">🕒 Generated: {generation_timestamp_str}</span>
+                <span style="color:var(--text-muted); font-size:0.68rem;">{total_tracked} Tickers Tracked | Click any row/cell for 6-Month Sparkline</span>
+            </div>
+        </div>
+        <div class="speed-dial-card" title="Percentage of watched stocks trading above 50% of their 52-week range">
             <div class="speed-dial-container">
                 <div class="speed-dial-arc"></div>
-                <div class="speed-dial-needle"></div>
+                <div class="speed-dial-needle" style="transform: rotate({needle_rotation:.1f}deg);"></div>
                 <div class="speed-dial-pin"></div>
             </div>
             <div class="speed-dial-info">
-                <span>🌡️ Market Hotness</span>
-                <span style="color:var(--accent-cyan);">{hotness_pct:.1f}% ({above_50_count}/{total_tracked})</span>
-                <span style="font-size:0.62rem;color:var(--text-muted);">{esc(hotness_status)}</span>
+                <span style="color:var(--text-muted); font-size:0.62rem;">MARKET HOTNESS (&gt;50% 52W)</span>
+                <span style="font-size:0.82rem; color:var(--text-main);">{hotness_pct:.1f}% ({above_50_count}/{total_tracked})</span>
+                <span style="color:var(--accent-yellow); font-size:0.66rem;">{hotness_status}</span>
             </div>
         </div>
-    </div>
-</header>
-<div class="legend-bar"><span style="color:var(--text-muted);font-weight:600;">Indicator Key:</span><div class="legend-item"><span class="dot-cyan"></span> Live Price</div><div class="legend-item"><span class="bar-orange"></span> Support Level</div><div class="legend-item"><span class="line-dashed-yellow"></span> 30D Moving Avg (Sparkline Overlay)</div><div class="legend-item"><span class="diamond-yellow"></span> 50-Day Moving Avg</div><div class="legend-item"><span class="square-red"></span> 200-Day Moving Avg</div><div class="legend-item"><span class="line-grid"></span> 33% / 66% Range Dividers</div></div>
+    </header>
 
-<!-- Section 1: Technical Watchlist Dual Grid -->
-<div class="dual-grid-wrapper">
-    <div class="grid-column">
-        <div class="section-title">⚡ Technical Watchlist (Grid 1)</div>
-        <table>{table_header_html}<tbody>{build_watchlist_rows(data_left)}</tbody></table>
+    <div class="legend-bar">
+        <span class="legend-item"><span class="dot-cyan"></span> Live Price</span>
+        <span class="legend-item"><span class="bar-orange"></span> Support (50D MA -2%)</span>
+        <span class="legend-item"><span class="diamond-yellow"></span> 50D MA</span>
+        <span class="legend-item"><span class="square-red"></span> 200D MA</span>
+        <span class="legend-item"><span class="line-grid"></span> 33% / 66% Channel Grids</span>
     </div>
-    <div class="grid-column">
-        <div class="section-title">⚡ Technical Watchlist (Grid 2)</div>
-        <table>{table_header_html}<tbody>{build_watchlist_rows(data_right)}</tbody></table>
+
+    <!-- Section 1: Technical Watchlist -->
+    <div class="section-title">📊 Technical Watchlist (Sorted by 52W Channel Position)</div>
+    <div class="dual-grid-wrapper">
+        <div class="grid-column">
+            <table>{table_header_html}<tbody>{rows_left}</tbody></table>
+        </div>
+        <div class="grid-column">
+            <table>{table_header_html}<tbody>{rows_right}</tbody></table>
+        </div>
     </div>
+
+    <!-- Section 2: Significant Movers & Quarterly Results -->
+    <div class="dual-grid-wrapper">
+        <div class="grid-column">
+            <div class="section-title" style="padding:4px 6px 2px;">🚀 Significant Movers (Z-Score Weighted: 50% 1D / 30% 10D / 20% 30D)</div>
+            <table>{movers_header_html}<tbody>{movers_rows}</tbody></table>
+        </div>
+        <div class="grid-column">
+            <div class="section-title" style="padding:4px 6px 2px;">📅 Quarterly Results Schedule (-30d to +180d)</div>
+            <table>{earnings_header_html}<tbody>{earnings_rows}</tbody></table>
+        </div>
+    </div>
+
+    <!-- Section 3: Company News -->
+    <div class="section-title">📰 Recent Company News (Past 7 Days)</div>
+    <div class="grid-column" style="margin-bottom:10px;">
+        <table>{news_header_html}<tbody>{news_rows}</tbody></table>
+    </div>
+
+    <!-- Section 4: Master Tables -->
+    <div class="dual-grid-wrapper">
+        <div class="grid-column">
+            <div class="section-title" style="padding:4px 6px 2px;">📋 Master Watchlist (Sorted by Ticker)</div>
+            <table>{master_header_html}<tbody>{master_ticker_rows}</tbody></table>
+        </div>
+        <div class="grid-column">
+            <div class="section-title" style="padding:4px 6px 2px;">🏷️ Master Watchlist (Sorted by Industry)</div>
+            <table>{master_header_html}<tbody>{master_industry_rows}</tbody></table>
+        </div>
+    </div>
+
+    <!-- Section 5: Industry-Grouped 2-Column Grid with Synchronized Group Crosshairs -->
+    <div class="section-title" style="margin-top:14px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <span>🏭 Industry-Grouped 6-Month History &amp; Highlights (Synchronized Group Crosshairs)</span>
+        <span style="font-size:0.68rem; font-weight:normal; color:var(--text-muted); background:var(--bg-card); padding:3px 8px; border-radius:4px; border:1px solid var(--border-color);">
+            <span style="color:var(--accent-yellow); font-weight:bold;">-- -</span> Yellow Dotted Line: 30D Moving Avg &nbsp;|&nbsp;
+            <span style="color:rgba(255,255,255,0.6);">┆</span> Monthly Boundaries &nbsp;|&nbsp;
+            <span style="color:rgba(255,255,255,0.4);">┄</span> Price Grid Levels &nbsp;|&nbsp;
+            <span style="color:#4ade80; font-weight:bold;">Green Header:</span> &ge;-5% Peak or Group Leader
+        </span>
+    </div>
+    {industry_grid_html}
 </div>
 
-<!-- Section 2: Significant Movers & Quarterly Results Schedule -->
-<div class="dual-grid-wrapper">
-    <div class="grid-column">
-        <div class="section-title">🚀 Significant Movers & Volume Spikes</div>
-        <table>{movers_header_html}<tbody>{build_movers_rows(movers_list)}</tbody></table>
+<!-- Floating Sparkline Popup -->
+<div id="sideSparklinePopup" onclick="event.stopPropagation();">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+        <div style="min-width:0;">
+            <div id="popTicker" style="font-size:0.95rem; font-weight:bold; color:var(--accent-cyan);"></div>
+            <div id="popInfo" style="font-size:0.68rem; color:var(--text-muted); margin-top:2px;"></div>
+        </div>
+        <button type="button" onclick="closeSidePopup()" style="background:transparent; border:1px solid var(--border-color); color:var(--text-main); border-radius:4px; padding:2px 6px; cursor:pointer;">✕</button>
     </div>
-    <div class="grid-column">
-        <div class="section-title">📅 Quarterly Results Schedule</div>
-        <table>{earnings_header_html}<tbody>{build_earnings_rows(earnings_list)}</tbody></table>
-    </div>
-</div>
-
-<!-- Section 3: Critical Company News Grid -->
-<div class="dual-grid-wrapper">
-    <div class="grid-column">
-        <div class="section-title">📰 Critical Company News (Grid 1)</div>
-        <table>{news_header_html}<tbody>{build_news_rows(news_left)}</tbody></table>
-    </div>
-    <div class="grid-column">
-        <div class="section-title">📰 Critical Company News (Grid 2)</div>
-        <table>{news_header_html}<tbody>{build_news_rows(news_right)}</tbody></table>
-    </div>
-</div>
-
-<!-- Section 4: Side-by-Side Master Tables -->
-<div class="dual-grid-wrapper" style="margin-top:6px;">
-    <div class="grid-column">
-        <div class="section-title">📋 Tracked Tickers (Click Any Cell for Sparkline)</div>
-        <table>{master_header_html}<tbody>{build_master_rows(master_by_ticker)}</tbody></table>
-    </div>
-    <div class="grid-column">
-        <div class="section-title">🏭 Tracked Tickers (Sorted by Industry)</div>
-        <table>{master_header_html}<tbody>{build_master_rows(master_by_industry)}</tbody></table>
-    </div>
-</div>
-
-<!-- Section 5: Industry-Grouped 4-Column Grid with Synchronized Group Crosshairs -->
-<div class="section-title" style="margin-top: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-    <span>🏭 Industry-Grouped 6-Month History & Highlights (Synchronized Group Crosshairs)</span>
-    <span style="font-size: 0.68rem; font-weight: normal; color: var(--text-muted); background: var(--bg-card); padding: 3px 8px; border-radius: 4px; border: 1px solid var(--border-color);">
-        <span style="color: var(--accent-yellow); font-weight: bold;">-- -</span> Yellow Dotted Line: 30D Moving Avg &nbsp;|&nbsp;
-        <span style="color: rgba(255,255,255,0.7); font-weight: bold;">---</span> White Dotted Line: Start Price Line &nbsp;|&nbsp;
-        <span style="color: rgba(255,255,255,0.6);">┆</span> Monthly Boundaries &nbsp;|&nbsp;
-        <span style="color: rgba(255,255,255,0.4);">┄</span> Price Grid Levels
-    </span>
-</div>
-{build_industry_grouped_grid(data_list)}
-
-</div>
-
-<!-- Floating Side Dual-Axis Crosshair Sparkline Popup (For Tables Only) -->
-<div id="sideSparklinePopup" onclick="event.stopPropagation()">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-        <span id="popTicker" style="color: var(--accent-cyan); font-weight: bold; font-size: 0.9rem;"></span>
-        <span style="cursor: pointer; font-size: 1rem; color: var(--text-muted);" onclick="closeSidePopup()">&times;</span>
-    </div>
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 4px;">
-        <div id="popInfo" style="font-size: 0.7rem; line-height: 1.3;"></div>
-        <div id="popReturnsContainer" style="display: flex; gap: 3px; flex-wrap: wrap; justify-content: flex-end;"></div>
-    </div>
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-        <div id="popHoverTip" style="font-size: 0.68rem; color: var(--accent-yellow); font-family: monospace; font-weight: bold; background: rgba(250,204,21,0.1); padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(250,204,21,0.3); width: 100%; text-align: center;">Hover or Tap chart for price & date</div>
-    </div>
-    <div style="display: flex; align-items: center; gap: 8px;">
-        <div style="display: flex; flex-direction: column;">
-            <svg id="popSvg" viewBox="0 0 320 110" width="320" height="110" style="background:var(--bg-dark); border-radius:6px; border:1px solid var(--border-color); cursor: crosshair; touch-action: none;">
+    <div id="popReturnsContainer" style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:6px;"></div>
+    <div id="popHoverTip" style="font-size:0.68rem; font-family:monospace; color:var(--text-main); background:var(--bg-dark); border:1px solid var(--border-color); border-radius:4px; padding:4px 6px; margin-bottom:6px;">Hover or Tap chart for price &amp; date</div>
+    <div style="display:flex; gap:6px; align-items:stretch;">
+        <div style="position:relative; flex:1; height:120px; background:var(--bg-dark); border:1px solid var(--border-color); border-radius:4px; overflow:hidden;">
+            <svg id="popSvg" viewBox="0 0 320 110" width="100%" height="100%" preserveAspectRatio="none" style="display:block; cursor:crosshair; touch-action:none;">
                 <line x1="0" y1="27.5" x2="320" y2="27.5" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2,2"/>
-                <line x1="0" y1="55" x2="320" y2="55" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2,2"/>
+                <line x1="0" y1="55.0" x2="320" y2="55.0" stroke="rgba(255,255,255,0.18)" stroke-dasharray="2,2"/>
                 <line x1="0" y1="82.5" x2="320" y2="82.5" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2,2"/>
                 <g id="popMonthLines"></g>
-                <line id="popBaseLine" x1="0" y1="55" x2="320" y2="55" stroke="rgba(255,255,255,0.55)" stroke-dasharray="3,3" stroke-width="1.2"/>
-                <text id="popLabelHighIn" x="6" y="13" fill="#4ade80" font-size="10" font-family="monospace" font-weight="bold" style="paint-order: stroke; stroke: rgba(19,9,36,0.9); stroke-width: 3px; pointer-events: none;"></text>
-                <text id="popLabelLowIn" x="6" y="103" fill="#f87171" font-size="10" font-family="monospace" font-weight="bold" style="paint-order: stroke; stroke: rgba(19,9,36,0.9); stroke-width: 3px; pointer-events: none;"></text>
-                <polyline id="popMAPolyline" fill="none" stroke="rgba(250, 204, 21, 0.65)" stroke-width="1.5" stroke-dasharray="3,2" points=""/>
-                <polyline id="popPolyline" fill="none" stroke-width="2" points=""/>
-                <line id="hoverLineX" x1="0" y1="0" x2="0" y2="110" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display: none;"/>
-                <line id="hoverLineY" x1="0" y1="0" x2="320" y2="0" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display: none;"/>
-                <circle id="hoverDot" cx="0" cy="0" r="4" fill="var(--accent-cyan)" stroke="#fff" stroke-width="1" style="display: none;"/>
+                <line id="popBaseLine" x1="0" y1="55" x2="320" y2="55" stroke="rgba(255,255,255,0.28)" stroke-dasharray="3,3"/>
+                <polyline id="popMAPolyline" fill="none" stroke="rgba(250,204,21,0.75)" stroke-width="1.5" stroke-dasharray="3,2" points=""/>
+                <polyline id="popPolyline" fill="none" stroke="#22c55e" stroke-width="2" points=""/>
+                <line id="hoverLineX" x1="0" y1="0" x2="0" y2="110" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
+                <line id="hoverLineY" x1="0" y1="0" x2="320" y2="0" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
+                <circle id="hoverDot" cx="0" cy="0" r="3.5" fill="var(--accent-cyan)" stroke="#fff" stroke-width="1" style="display:none;"/>
             </svg>
-            <div style="display: flex; justify-content: space-between; font-size: 0.62rem; color: var(--text-muted); font-weight: 600; margin-top: 3px; padding: 0 2px;">
-                <span id="labelStart"></span>
-                <span id="labelMidDate"></span>
-                <span id="labelEnd"></span>
-            </div>
         </div>
-        <div style="display: flex; flex-direction: column; justify-content: space-between; height: 110px; font-size: 0.65rem; font-family: monospace; color: var(--text-muted); font-weight: bold; margin-bottom: 14px;">
+        <div style="display:flex; flex-direction:column; justify-content:space-between; font-size:0.62rem; font-family:monospace; color:var(--text-muted); width:54px; text-align:right;">
             <span id="labelMax"></span>
             <span id="labelMid"></span>
             <span id="labelMin"></span>
         </div>
     </div>
-    <div id="popImportance" style="font-size: 0.68rem; color: var(--text-main); margin-top: 6px; padding: 4px; background: rgba(56,189,248,0.1); border-radius: 4px; border: 1px solid rgba(56,189,248,0.3);"></div>
-    <div style="margin-top: 6px; text-align: center;">
-        <a id="popYahooLink" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--accent-cyan); text-decoration:underline; font-size:0.68rem; font-weight:bold;">Yahoo Finance ↗</a>
+    <div style="display:flex; justify-content:space-between; font-size:0.62rem; color:var(--text-muted); margin-top:3px; padding-right:60px;">
+        <span id="labelStart"></span>
+        <span id="labelMidDate"></span>
+        <span id="labelEnd"></span>
+    </div>
+    <div id="popImportance" style="font-size:0.65rem; color:var(--text-muted); margin-top:6px; line-height:1.3;"></div>
+    <div style="margin-top:6px; text-align:right;">
+        <a id="popYahooLink" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--accent-cyan); font-size:0.68rem; font-weight:bold; text-decoration:none;">Open on Yahoo Finance ↗</a>
     </div>
 </div>
 
-<script>{js_code}</script>
+{js_block}
+</body>
+</html>
+"""
 
-</body></html>"""
-
-date_filename_str = today.strftime("%Y.%m.%d")
-output_filename = f"JacobsStockDashboard.{date_filename_str}.html"
-output_path = os.path.join(os.getcwd(), output_filename)
-index_path = os.path.join(os.getcwd(), "index.html")
+# ==========================================
+# 💾 SAVE, MIRROR INDEX.HTML, GIT PUSH & OPEN
+# ==========================================
+script_dir = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
+filename = f"JacobsStockDashboard.{today.strftime('%Y.%m.%d')}.html"
+output_path = os.path.join(script_dir, filename)
+index_path = os.path.join(script_dir, "index.html")
 
 with open(output_path, "w", encoding="utf-8") as f:
     f.write(html_content)
 
 shutil.copyfile(output_path, index_path)
-
-print(f"\n🌐 Dashboard successfully generated and saved to: {output_filename}")
-print(f"📄 Mirrored copy created at: index.html")
+print(f"\n🌐 Dashboard saved to: {output_path}")
+print(f"🔁 Mirrored to: {index_path}")
 print(f"⏱️ Timestamp included: {generation_timestamp_str}")
 
+# Auto-commit and push to GitHub (main branch)
 try:
     print("\n🔄 Syncing and pushing dashboard to GitHub...")
-    subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
-    subprocess.run(["git", "config", "user.email", "github-actions[bot]@users.noreply.github.com"], check=True)
-    subprocess.run(["git", "add", output_path], check=True)
-    subprocess.run(["git", "add", index_path], check=True)
+    subprocess.run(["git", "add", output_path, index_path], cwd=script_dir, check=True)
     if "__file__" in globals():
-        subprocess.run(["git", "add", os.path.abspath(__file__)], check=True)
-    has_changes = subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode != 0
-    if has_changes:
+        subprocess.run(["git", "add", os.path.abspath(__file__)], cwd=script_dir, check=True)
+    diff_check = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=script_dir)
+    if diff_check.returncode != 0:
         commit_message = f"Auto-update stock dashboard for {today.strftime('%b %d, %Y')}"
-        subprocess.run(["git", "commit", "-m", commit_message], check=True)
-        subprocess.run(["git", "push", "origin", "main"], check=True)
+        subprocess.run(["git", "commit", "-m", commit_message], cwd=script_dir, check=True)
+        subprocess.run(["git", "push", "origin", "main"], cwd=script_dir, check=True)
         print("🚀 Successfully pushed files to GitHub!")
     else:
-        print("ℹ️ No changes detected; skipping commit/push.")
+        print("ℹ️ No staged changes to commit.")
 except Exception as e:
     print(f"⚠️ Git auto-push skipped or failed: {e}")
 
-if "GITHUB_ACTIONS" not in os.environ:
-    webbrowser.open(f"file://{os.path.abspath(output_path)}")
+is_ci = os.getenv("GITHUB_ACTIONS") == "true" or os.getenv("CI") == "true"
+has_display = bool(
+    os.name == "nt"
+    or sys.platform == "darwin"
+    or os.environ.get("DISPLAY")
+    or os.environ.get("WAYLAND_DISPLAY")
+)
 
-print("\n🎉 ALL TASKS COMPLETE: Patched dashboard generated!")
+if not is_ci and has_display:
+    webbrowser.open(f"file://{os.path.abspath(output_path)}")
+else:
+    print("ℹ️ Headless/CI environment detected — skipping browser launch.")
+
+print("\n🎉 ALL TASKS COMPLETE!")
