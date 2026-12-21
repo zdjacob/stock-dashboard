@@ -281,6 +281,14 @@ def get_header_bg_color(val, min_val, max_val):
     return f"background: rgba({r}, {g}, {b}, 0.85); border: 1px solid rgba({r}, {g}, {b}, 1.0);"
 
 
+def _ret_class(val):
+    if val > 0:
+        return "stats-val-pos"
+    if val < 0:
+        return "stats-val-neg"
+    return "stats-val-flat"
+
+
 # ==========================================
 # 📡 FETCH & PROCESS DATA
 # ==========================================
@@ -292,7 +300,8 @@ past_week_str = (today - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
 today_str = today.strftime("%Y-%m-%d")
 future_str = (today + datetime.timedelta(days=180)).strftime("%Y-%m-%d")
 
-SVG_WIDTH, SVG_HEIGHT = 320, 110
+# 1:1 Square SVG Dimensions
+SVG_WIDTH, SVG_HEIGHT = 200, 200
 
 for idx, symbol in enumerate(tickers, 1):
     try:
@@ -344,7 +353,7 @@ for idx, symbol in enumerate(tickers, 1):
             closes, timestamps, formatted_dates, ny_dates,
         ) = get_historical_data_yahoo(symbol, last_price)
 
-        # Build SVG polylines, 30D MA overlay, and vertical month boundary lines
+        # Build 200x200 square SVG polylines, 30D MA overlay, and vertical month boundary lines
         svg_points = ""
         ma30_svg_points = ""
         month_ends_x = []
@@ -780,55 +789,61 @@ def build_industry_grouped_grid(items):
             notes = html.escape(item["importance_notes"])
             closes_json = html.escape(json.dumps(item["chart_closes"]), quote=True)
             dates_json = html.escape(json.dumps(item["chart_dates"]), quote=True)
-
-            r1m_cls = "badge-pos" if item["ret_1m"] > 0 else ("badge-neg" if item["ret_1m"] < 0 else "badge-neutral")
-            r3m_cls = "badge-pos" if item["ret_3m"] > 0 else ("badge-neg" if item["ret_3m"] < 0 else "badge-neutral")
-            r6m_cls = "badge-pos" if item["ret_6mo"] > 0 else ("badge-neg" if item["ret_6mo"] < 0 else "badge-neutral")
-            rpeak_cls = "badge-pos" if item["ret_peak_curr"] > 0 else ("badge-neg" if item["ret_peak_curr"] < 0 else "badge-neutral")
-
             header_style = get_header_bg_color(item["ret_peak_curr"], min_ret, max_ret)
 
             month_lines_svg = "".join(
-                f'<line x1="{mx}" y1="0" x2="{mx}" y2="110" stroke="rgba(255,255,255,0.22)" stroke-dasharray="2,3"/>'
+                f'<line x1="{mx}" y1="0" x2="{mx}" y2="200" stroke="rgba(255,255,255,0.22)" stroke-dasharray="2,3"/>'
                 for mx in item["month_ends"]
             )
             line_color = "#22c55e" if item["is_pos"] else "#ef4444"
 
             cards_html += f"""
             <div class="bottom-card">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-family:monospace; font-size:0.78rem; {header_style} padding:4px 7px; border-radius:4px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px; font-family:monospace; font-size:0.78rem; {header_style} padding:3px 6px; border-radius:4px;">
                     <span style="color:#ffffff; font-weight:bold; text-shadow:0px 1px 2px rgba(0,0,0,0.85);">${t}</span>
-                    <span class="card-hover-display" style="color:#f8fafc; font-weight:bold; font-size:0.68rem; text-shadow:0px 1px 2px rgba(0,0,0,0.85);">Hover chart</span>
+                    <span class="card-hover-display" style="color:#f8fafc; font-weight:bold; font-size:0.66rem; text-shadow:0px 1px 2px rgba(0,0,0,0.85);">Hover chart</span>
                 </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px; flex-wrap:wrap;">
-                    <span style="font-size:0.68rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:45%;" title="{name}">{name}</span>
-                    <div style="display:flex; gap:3px; flex-wrap:wrap;">
-                        <span class="return-badge {r1m_cls}" style="font-size:0.58rem; padding:1px 4px; min-width:auto; background:rgba(0,0,0,0.6); font-weight:bold;" title="1 Month Return">{item['ret_1m']:+.1f}% 1M</span>
-                        <span class="return-badge {r3m_cls}" style="font-size:0.58rem; padding:1px 4px; min-width:auto; background:rgba(0,0,0,0.6); font-weight:bold;" title="3 Month Return">{item['ret_3m']:+.1f}% 3M</span>
-                        <span class="return-badge {r6m_cls}" style="font-size:0.58rem; padding:1px 4px; min-width:auto; background:rgba(0,0,0,0.6); font-weight:bold;" title="6 Month Return">{item['ret_6mo']:+.1f}% 6M</span>
-                        <span class="return-badge {rpeak_cls}" style="font-size:0.58rem; padding:1px 4px; min-width:auto; background:rgba(0,0,0,0.6); font-weight:bold;" title="6M Highest Price to Current Return">{item['ret_peak_curr']:+.1f}% Peak</span>
+                <div style="font-size:0.66rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:5px;" title="{name}">{name}</div>
+
+                <div class="chart-stats-row">
+                    <div class="chart-col">
+                        <div class="inline-chart-wrap square-chart-wrap">
+                            <svg class="inline-svg sync-group-{group_slug}" data-closes="{closes_json}" data-dates="{dates_json}" data-min="{item['p_min']}" data-max="{item['p_max']}" viewBox="0 0 200 200" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display:block; cursor:crosshair; touch-action:none;">
+                                <line x1="0" y1="50" x2="200" y2="50" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
+                                <line x1="0" y1="100" x2="200" y2="100" stroke="rgba(255,255,255,0.20)" stroke-dasharray="2,2"/>
+                                <line x1="0" y1="150" x2="200" y2="150" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
+                                {month_lines_svg}
+                                <polyline fill="none" stroke="rgba(250, 204, 21, 0.75)" stroke-width="1.5" stroke-dasharray="3,2" points="{item['ma30_svg_points']}"/>
+                                <polyline fill="none" stroke="{line_color}" stroke-width="2" points="{item['svg_points']}"/>
+                                <line class="inline-line-x" x1="0" y1="0" x2="0" y2="200" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
+                                <line class="inline-line-y" x1="0" y1="0" x2="200" y2="0" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
+                                <circle class="inline-dot" cx="0" cy="0" r="3.5" fill="var(--accent-cyan)" stroke="#fff" stroke-width="1" style="display:none;"/>
+                            </svg>
+                        </div>
+                        <div class="chart-date-axis">
+                            <span>{item['d_start']}</span>
+                            <span>{item['d_mid']}</span>
+                            <span>{item['d_end']}</span>
+                        </div>
                     </div>
+
+                    <table class="stats-table">
+                        <tbody>
+                            <tr class="row-hl"><th>Price</th><td>${item['price']:,.2f}</td></tr>
+                            <tr><th>52W Pos</th><td class="stats-val-52w">{item['pct']:.1f}%</td></tr>
+                            <tr><th>Vol Ratio</th><td>{item['vol_ratio']}x</td></tr>
+                            <tr class="row-hl"><th>6M High</th><td class="stats-val-high">${item['p_max']:,.2f}</td></tr>
+                            <tr><th>6M Mid</th><td>${item['p_mid']:,.2f}</td></tr>
+                            <tr class="row-hl"><th>6M Low</th><td class="stats-val-low">${item['p_min']:,.2f}</td></tr>
+                            <tr><th>1M Ret</th><td class="{_ret_class(item['ret_1m'])}">{item['ret_1m']:+.1f}%</td></tr>
+                            <tr><th>3M Ret</th><td class="{_ret_class(item['ret_3m'])}">{item['ret_3m']:+.1f}%</td></tr>
+                            <tr><th>6M Ret</th><td class="{_ret_class(item['ret_6mo'])}">{item['ret_6mo']:+.1f}%</td></tr>
+                            <tr><th>Peak &rarr; Curr</th><td class="{_ret_class(item['ret_peak_curr'])}">{item['ret_peak_curr']:+.1f}%</td></tr>
+                        </tbody>
+                    </table>
                 </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; font-family:monospace; font-size:0.72rem; margin-bottom:4px;">
-                    <span>Price: <strong>${item['price']:,.2f}</strong> <span style="color:var(--text-muted); font-size:0.62rem;">({item['d_start']} → {item['d_end']})</span></span>
-                    <span style="color:var(--accent-yellow);">52W Pos: <strong>{item['pct']:.1f}%</strong></span>
-                </div>
-                <div class="inline-chart-wrap">
-                    <svg class="inline-svg sync-group-{group_slug}" data-closes="{closes_json}" data-dates="{dates_json}" data-min="{item['p_min']}" data-max="{item['p_max']}" viewBox="0 0 320 110" width="100%" height="100%" preserveAspectRatio="none" style="display:block; cursor:crosshair; touch-action:none;">
-                        <line x1="0" y1="27.5" x2="320" y2="27.5" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
-                        <line x1="0" y1="55.0" x2="320" y2="55.0" stroke="rgba(255,255,255,0.20)" stroke-dasharray="2,2"/>
-                        <line x1="0" y1="82.5" x2="320" y2="82.5" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
-                        {month_lines_svg}
-                        <polyline fill="none" stroke="rgba(250, 204, 21, 0.7)" stroke-width="1.5" stroke-dasharray="3,2" points="{item['ma30_svg_points']}"/>
-                        <polyline fill="none" stroke="{line_color}" stroke-width="2" points="{item['svg_points']}"/>
-                        <line class="inline-line-x" x1="0" y1="0" x2="0" y2="110" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
-                        <line class="inline-line-y" x1="0" y1="0" x2="320" y2="0" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
-                        <circle class="inline-dot" cx="0" cy="0" r="3.5" fill="var(--accent-cyan)" stroke="#fff" stroke-width="1" style="display:none;"/>
-                    </svg>
-                    <span class="chart-y-label" style="top:2px;">${item['p_max']:,.2f}</span>
-                    <span class="chart-y-label" style="bottom:2px;">${item['p_min']:,.2f}</span>
-                </div>
-                <div style="font-size:0.62rem; color:var(--text-muted); margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="{notes}">
+
+                <div style="font-size:0.62rem; color:var(--text-muted); margin-top:5px; padding-top:4px; border-top:1px solid rgba(255,255,255,0.08); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="{notes}">
                     {notes}
                 </div>
             </div>
@@ -1152,17 +1167,12 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
 .month-pill.m-shade-3 { background-color: rgba(250,204,21,0.25); color: #facc15; border: 1px solid rgba(250,204,21,0.4); }
 .month-pill.m-shade-4 { background-color: rgba(251,146,60,0.25); color: #fb923c; border: 1px solid rgba(251,146,60,0.4); }
 
-/* Bottom Pane: 2 Charts Per Row (1 on mobile) */
+/* Square Charts + Right-Side Stats Table */
 .four-column-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(365px, 1fr));
+    gap: 10px;
     margin-bottom: 12px;
-}
-@media (max-width: 768px) {
-    .four-column-grid {
-        grid-template-columns: 1fr;
-    }
 }
 .bottom-card {
     background-color: var(--bg-card);
@@ -1171,30 +1181,86 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
     padding: 8px;
     min-width: 0;
 }
-.inline-chart-wrap {
+.chart-stats-row {
+    display: grid;
+    grid-template-columns: 185px 1fr;
+    gap: 8px;
+    align-items: start;
+}
+.chart-col {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.square-chart-wrap {
     position: relative;
-    width: 100%;
-    height: 140px;
+    width: 185px;
+    height: 185px;
+    aspect-ratio: 1 / 1;
     background: var(--bg-dark);
     border-radius: 4px;
     border: 1px solid var(--border-color);
     overflow: hidden;
 }
-.chart-y-label {
-    position: absolute;
-    right: 4px;
-    font-size: 0.56rem;
+.chart-date-axis {
+    display: flex;
+    justify-content: space-between;
     font-family: monospace;
-    color: rgba(248, 250, 252, 0.55);
-    pointer-events: none;
-    text-shadow: 0 1px 2px #000;
+    font-size: 0.62rem;
+    color: var(--text-muted);
+    padding: 0 2px;
 }
+.stats-table {
+    width: 100%;
+    height: 185px;
+    border-collapse: collapse;
+    table-layout: fixed;
+    background: rgba(19, 9, 36, 0.85);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    overflow: hidden;
+    font-family: monospace;
+}
+.stats-table tr {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    background: transparent !important;
+}
+.stats-table tr:last-child { border-bottom: none; }
+.stats-table th {
+    width: 48%;
+    background: transparent;
+    text-align: left;
+    padding: 1px 5px;
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: #cbd5e1;
+    border-bottom: none;
+    white-space: nowrap;
+}
+.stats-table td {
+    width: 52%;
+    text-align: right;
+    padding: 1px 5px;
+    font-size: 0.70rem;
+    font-weight: 700;
+    color: #f8fafc;
+    border-bottom: none;
+    white-space: nowrap;
+}
+.stats-table tr.row-hl th { color: #e2e8f0; font-weight: 700; }
+.stats-table tr.row-hl td { font-size: 0.76rem; font-weight: 800; letter-spacing: 0.2px; }
+.stats-val-high { color: #86efac !important; }
+.stats-val-low  { color: #fca5a5 !important; }
+.stats-val-pos  { color: #4ade80 !important; }
+.stats-val-neg  { color: #f87171 !important; }
+.stats-val-flat { color: #e2e8f0 !important; }
+.stats-val-52w  { color: var(--accent-yellow) !important; }
 
 /* Floating Side Popup Card */
 #sideSparklinePopup {
     display: none;
     position: absolute;
-    width: 400px;
+    width: 440px;
     max-width: calc(100vw - 24px);
     background: var(--bg-card);
     border: 1px solid var(--accent-cyan);
@@ -1202,6 +1268,19 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
     padding: 12px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
     z-index: 9999;
+}
+#sideSparklinePopup .chart-stats-row { grid-template-columns: 200px 1fr; gap: 10px; }
+#sideSparklinePopup .square-chart-wrap { width: 200px; height: 200px; }
+#sideSparklinePopup .stats-table { height: 200px; }
+
+@media (max-width: 520px) {
+    #sideSparklinePopup { width: calc(100vw - 24px); }
+    .chart-stats-row,
+    #sideSparklinePopup .chart-stats-row { grid-template-columns: 1fr; }
+    .square-chart-wrap,
+    #sideSparklinePopup .square-chart-wrap { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+    .stats-table,
+    #sideSparklinePopup .stats-table { height: auto; }
 }
 """
 
@@ -1215,12 +1294,18 @@ let popDates = [];
 let popMin = 0;
 let popMax = 0;
 
-function formatBadgeHTML(val, label) {
-    const num = parseFloat(val) || 0;
+function setRetCell(id, val) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const num = parseFloat(val);
+    if (isNaN(num)) {
+        el.innerText = 'N/A';
+        el.className = 'stats-val-flat';
+        return;
+    }
     const sign = num > 0 ? '+' : '';
-    const cls = num > 0 ? 'badge-pos' : (num < 0 ? 'badge-neg' : 'badge-neutral');
-    return '<span class="return-badge ' + cls + '" style="font-size:0.58rem; padding:1px 4px; min-width:auto;">' +
-        sign + num.toFixed(1) + '% ' + label + '</span>';
+    el.innerText = sign + num.toFixed(1) + '%';
+    el.className = num > 0 ? 'stats-val-pos' : (num < 0 ? 'stats-val-neg' : 'stats-val-flat');
 }
 
 function showSidePopup(event, ticker) {
@@ -1235,16 +1320,20 @@ function showSidePopup(event, ticker) {
     popMax = parseFloat(d.pMaxRaw) || 0;
 
     document.getElementById('popTicker').innerText = '$' + d.ticker + ' (' + d.name + ')';
-    document.getElementById('popInfo').innerHTML =
-        'Ind: <b>' + d.industry + '</b><br>Price: <b>$' + d.price + '</b> | 52W: <b>' + d.pct + '%</b> | Vol: <b>' + d.vol + 'x</b>';
+    document.getElementById('popIndustry').innerHTML = 'Industry: <b>' + d.industry + '</b>';
     document.getElementById('popHoverTip').innerText = 'Hover or Tap chart for price & date';
     document.getElementById('popImportance').innerHTML = '<b>Technical Highlights:</b><br>' + d.importanceNotes;
 
-    document.getElementById('popReturnsContainer').innerHTML =
-        formatBadgeHTML(d.ret1m, '1M') + ' ' +
-        formatBadgeHTML(d.ret3m, '3M') + ' ' +
-        formatBadgeHTML(d.ret6mo, '6M') + ' ' +
-        formatBadgeHTML(d.retPeakCurr, 'Peak');
+    document.getElementById('popStatPrice').innerText = '$' + d.price;
+    document.getElementById('popStatPct').innerText = d.pct + '%';
+    document.getElementById('popStatVol').innerText = d.vol + 'x';
+    document.getElementById('popStatMax').innerText = '$' + d.pMax;
+    document.getElementById('popStatMid').innerText = '$' + d.pMid;
+    document.getElementById('popStatMin').innerText = '$' + d.pMin;
+    setRetCell('popStat1m', d.ret1m);
+    setRetCell('popStat3m', d.ret3m);
+    setRetCell('popStat6m', d.ret6mo);
+    setRetCell('popStatPeak', d.retPeakCurr);
 
     const baseLine = document.getElementById('popBaseLine');
     if (baseLine) {
@@ -1256,7 +1345,7 @@ function showSidePopup(event, ticker) {
     if (monthGroup) {
         let lines = '';
         (d.monthEnds || []).forEach(function(mx) {
-            lines += '<line x1="' + mx + '" y1="0" x2="' + mx + '" y2="110" stroke="rgba(255,255,255,0.22)" stroke-dasharray="2,3"/>';
+            lines += '<line x1="' + mx + '" y1="0" x2="' + mx + '" y2="200" stroke="rgba(255,255,255,0.22)" stroke-dasharray="2,3"/>';
         });
         monthGroup.innerHTML = lines;
     }
@@ -1272,9 +1361,6 @@ function showSidePopup(event, ticker) {
         maPolyline.setAttribute('points', d.ma30SvgPoints || '');
     }
 
-    document.getElementById('labelMax').innerText = '$' + d.pMax;
-    document.getElementById('labelMid').innerText = '$' + d.pMid;
-    document.getElementById('labelMin').innerText = '$' + d.pMin;
     document.getElementById('labelStart').innerText = d.dStart;
     document.getElementById('labelMidDate').innerText = d.dMid;
     document.getElementById('labelEnd').innerText = d.dEnd;
@@ -1290,8 +1376,8 @@ function showSidePopup(event, ticker) {
     popup.style.display = 'block';
 
     const cellRect = event.currentTarget.getBoundingClientRect();
-    const popupWidth = popup.offsetWidth || 400;
-    const popupHeight = popup.offsetHeight || 290;
+    const popupWidth = popup.offsetWidth || 440;
+    const popupHeight = popup.offsetHeight || 330;
 
     let leftPos = window.scrollX + cellRect.right + 12;
     if (leftPos + popupWidth > window.innerWidth + window.scrollX) {
@@ -1324,8 +1410,8 @@ function updatePopCrosshair(clientX) {
     if (rect.width === 0) return;
 
     const mouseX = Math.max(0, Math.min(clientX - rect.left, rect.width));
-    const svgWidth = 320;
-    const svgHeight = 110;
+    const svgWidth = 200;
+    const svgHeight = 200;
 
     let index = Math.round((mouseX / rect.width) * (popCloses.length - 1));
     index = Math.max(0, Math.min(index, popCloses.length - 1));
@@ -1438,11 +1524,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     const pctChange = oVal > 0 ? ((endVal - oVal) / oVal) * 100 : 0.0;
                     const retSign = pctChange >= 0 ? '+' : '';
                     const retStr = retSign + pctChange.toFixed(1) + '%';
-                    const colorStyle = pctChange > 0 ? 'color:#4ade80;' : (pctChange < 0 ? 'color:#f87171;' : 'color:#f8fafc;');
+                    const colorStyle = pctChange > 0 ? 'color:#86efac;' : (pctChange < 0 ? 'color:#fca5a5;' : 'color:#f8fafc;');
 
-                    const xCoord = (mappedIdx / (oCloses.length - 1)) * 320;
+                    const xCoord = (mappedIdx / (oCloses.length - 1)) * 200;
                     const cRange = (oMax !== oMin) ? (oMax - oMin) : 1.0;
-                    const yCoord = 110 - ((oVal - oMin) / cRange) * 90 - 10;
+                    const yCoord = 200 - ((oVal - oMin) / cRange) * 180 - 10;
 
                     if (oLineX) {
                         oLineX.setAttribute('x1', xCoord);
@@ -1461,8 +1547,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                     if (oDisplayHeader) {
                         oDisplayHeader.innerHTML =
-                            oDateStr + ' : <span style="color:#ffffff;">$' + oVal.toFixed(2) +
-                            '</span> (<span style="font-weight:bold; ' + colorStyle + '">' + retStr + '</span>)';
+                            oDateStr + ': $' + oVal.toFixed(2) +
+                            ' (<span style="font-weight:bold; ' + colorStyle + '">' + retStr + '</span>)';
                     }
                 });
             }
@@ -1588,7 +1674,7 @@ html_content = f"""<!DOCTYPE html>
         </div>
     </div>
 
-    <!-- Section 5: Industry-Grouped 2-Column Grid with Synchronized Group Crosshairs -->
+    <!-- Section 5: Industry-Grouped Square Chart + Stats Table Grid -->
     <div class="section-title" style="margin-top:14px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
         <span>🏭 Industry-Grouped 6-Month History &amp; Highlights (Synchronized Group Crosshairs)</span>
         <span style="font-size:0.68rem; font-weight:normal; color:var(--text-muted); background:var(--bg-card); padding:3px 8px; border-radius:4px; border:1px solid var(--border-color);">
@@ -1601,44 +1687,58 @@ html_content = f"""<!DOCTYPE html>
     {industry_grid_html}
 </div>
 
-<!-- Floating Sparkline Popup -->
+<!-- Floating Sparkline Popup (Square Chart + Right-Side Stats Table) -->
 <div id="sideSparklinePopup" onclick="event.stopPropagation();">
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:4px;">
         <div style="min-width:0;">
-            <div id="popTicker" style="font-size:0.95rem; font-weight:bold; color:var(--accent-cyan);"></div>
-            <div id="popInfo" style="font-size:0.68rem; color:var(--text-muted); margin-top:2px;"></div>
+            <div id="popTicker" style="font-size:0.92rem; font-weight:bold; color:var(--accent-cyan);"></div>
+            <div id="popIndustry" style="font-size:0.68rem; color:var(--text-muted);"></div>
         </div>
         <button type="button" onclick="closeSidePopup()" style="background:transparent; border:1px solid var(--border-color); color:var(--text-main); border-radius:4px; padding:2px 6px; cursor:pointer;">✕</button>
     </div>
-    <div id="popReturnsContainer" style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:6px;"></div>
+
     <div id="popHoverTip" style="font-size:0.68rem; font-family:monospace; color:var(--text-main); background:var(--bg-dark); border:1px solid var(--border-color); border-radius:4px; padding:4px 6px; margin-bottom:6px;">Hover or Tap chart for price &amp; date</div>
-    <div style="display:flex; gap:6px; align-items:stretch;">
-        <div style="position:relative; flex:1; height:120px; background:var(--bg-dark); border:1px solid var(--border-color); border-radius:4px; overflow:hidden;">
-            <svg id="popSvg" viewBox="0 0 320 110" width="100%" height="100%" preserveAspectRatio="none" style="display:block; cursor:crosshair; touch-action:none;">
-                <line x1="0" y1="27.5" x2="320" y2="27.5" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2,2"/>
-                <line x1="0" y1="55.0" x2="320" y2="55.0" stroke="rgba(255,255,255,0.18)" stroke-dasharray="2,2"/>
-                <line x1="0" y1="82.5" x2="320" y2="82.5" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2,2"/>
-                <g id="popMonthLines"></g>
-                <line id="popBaseLine" x1="0" y1="55" x2="320" y2="55" stroke="rgba(255,255,255,0.28)" stroke-dasharray="3,3"/>
-                <polyline id="popMAPolyline" fill="none" stroke="rgba(250,204,21,0.75)" stroke-width="1.5" stroke-dasharray="3,2" points=""/>
-                <polyline id="popPolyline" fill="none" stroke="#22c55e" stroke-width="2" points=""/>
-                <line id="hoverLineX" x1="0" y1="0" x2="0" y2="110" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
-                <line id="hoverLineY" x1="0" y1="0" x2="320" y2="0" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
-                <circle id="hoverDot" cx="0" cy="0" r="3.5" fill="var(--accent-cyan)" stroke="#fff" stroke-width="1" style="display:none;"/>
-            </svg>
+
+    <div class="chart-stats-row">
+        <div class="chart-col">
+            <div class="square-chart-wrap">
+                <svg id="popSvg" viewBox="0 0 200 200" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display:block; cursor:crosshair; touch-action:none;">
+                    <line x1="0" y1="50" x2="200" y2="50" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
+                    <line x1="0" y1="100" x2="200" y2="100" stroke="rgba(255,255,255,0.20)" stroke-dasharray="2,2"/>
+                    <line x1="0" y1="150" x2="200" y2="150" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
+                    <g id="popMonthLines"></g>
+                    <line id="popBaseLine" x1="0" y1="100" x2="200" y2="100" stroke="rgba(255,255,255,0.28)" stroke-dasharray="3,3"/>
+                    <polyline id="popMAPolyline" fill="none" stroke="rgba(250,204,21,0.75)" stroke-width="1.5" stroke-dasharray="3,2" points=""/>
+                    <polyline id="popPolyline" fill="none" stroke="#22c55e" stroke-width="2" points=""/>
+                    <line id="hoverLineX" x1="0" y1="0" x2="0" y2="200" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
+                    <line id="hoverLineY" x1="0" y1="0" x2="200" y2="0" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
+                    <circle id="hoverDot" cx="0" cy="0" r="3.5" fill="var(--accent-cyan)" stroke="#fff" stroke-width="1" style="display:none;"/>
+                </svg>
+            </div>
+            <div class="chart-date-axis">
+                <span id="labelStart"></span>
+                <span id="labelMidDate"></span>
+                <span id="labelEnd"></span>
+            </div>
         </div>
-        <div style="display:flex; flex-direction:column; justify-content:space-between; font-size:0.62rem; font-family:monospace; color:var(--text-muted); width:54px; text-align:right;">
-            <span id="labelMax"></span>
-            <span id="labelMid"></span>
-            <span id="labelMin"></span>
-        </div>
+
+        <table class="stats-table">
+            <tbody id="popStatsBody">
+                <tr class="row-hl"><th>Price</th><td id="popStatPrice"></td></tr>
+                <tr><th>52W Pos</th><td id="popStatPct" class="stats-val-52w"></td></tr>
+                <tr><th>Vol Ratio</th><td id="popStatVol"></td></tr>
+                <tr class="row-hl"><th>6M High</th><td id="popStatMax" class="stats-val-high"></td></tr>
+                <tr><th>6M Mid</th><td id="popStatMid"></td></tr>
+                <tr class="row-hl"><th>6M Low</th><td id="popStatMin" class="stats-val-low"></td></tr>
+                <tr><th>1M Ret</th><td id="popStat1m"></td></tr>
+                <tr><th>3M Ret</th><td id="popStat3m"></td></tr>
+                <tr><th>6M Ret</th><td id="popStat6m"></td></tr>
+                <tr><th>Peak &rarr; Curr</th><td id="popStatPeak"></td></tr>
+            </tbody>
+        </table>
     </div>
-    <div style="display:flex; justify-content:space-between; font-size:0.62rem; color:var(--text-muted); margin-top:3px; padding-right:60px;">
-        <span id="labelStart"></span>
-        <span id="labelMidDate"></span>
-        <span id="labelEnd"></span>
-    </div>
-    <div id="popImportance" style="font-size:0.65rem; color:var(--text-muted); margin-top:6px; line-height:1.3;"></div>
+
+    <div id="popImportance" style="font-size:0.65rem; color:var(--text-muted); margin-top:6px; padding-top:5px; border-top:1px solid rgba(255,255,255,0.08); line-height:1.3;"></div>
     <div style="margin-top:6px; text-align:right;">
         <a id="popYahooLink" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--accent-cyan); font-size:0.68rem; font-weight:bold; text-decoration:none;">Open on Yahoo Finance ↗</a>
     </div>
