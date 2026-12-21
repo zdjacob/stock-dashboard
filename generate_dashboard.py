@@ -13,20 +13,25 @@ from zoneinfo import ZoneInfo
 import requests
 
 # ==========================================
-# 🔑 FINNHUB API KEY & CUSTOM INDUSTRY MAPPINGS
+# 🔑 FINNHUB API KEY & UNIFIED WATCHLIST
 # ==========================================
 API_KEY = os.getenv("FINNHUB_API_KEY", "d9rihopr01qoo7o4k3igd9rihopr01qoo7o4k3j0")
 
-# Total tickers in CUSTOM_INDUSTRY_MAP: 31
-CUSTOM_INDUSTRY_MAP = {
+# Single source of truth: Ticker -> Custom Industry (40 tickers total)
+WATCHLIST = {
     "AAPL": "Big Guys",
     "AMZN": "Big Guys",
     "ANET": "Engineering And Chips",
+    "AVGO": "Semiconductors",
+    "AXON": "Aerospace & Defense",
+    "BA": "Aerospace & Defense",
     "BE": "Engineering And Chips",
     "BLK": "Financial Services",
     "CAT": "Engineering And Chips",
     "COIN": "Financial Services",
     "COST": "Consumer",
+    "CRWD": "Software & Cyber",
+    "DDOG": "Software & Cyber",
     "ETN": "Engineering And Chips",
     "GEV": "Engineering And Chips",
     "GLW": "Engineering And Chips",
@@ -38,12 +43,16 @@ CUSTOM_INDUSTRY_MAP = {
     "META": "Big Guys",
     "MRVL": "Engineering And Chips",
     "MSFT": "Big Guys",
+    "MU": "Semiconductors",
     "NFLX": "Consumer",
     "NOC": "Aerospace & Defense",
+    "NVDA": "Semiconductors",
+    "PLTR": "Software & Cyber",
     "QQQ": "Market ETFs",
     "REGN": "Biotech And Healthcare",
     "RMD": "Biotech And Healthcare",
     "RTX": "Aerospace & Defense",
+    "SNOW": "Software & Cyber",
     "SPOT": "Consumer",
     "SPY": "Market ETFs",
     "TSM": "Semiconductors",
@@ -52,49 +61,7 @@ CUSTOM_INDUSTRY_MAP = {
     "VRTX": "Biotech And Healthcare",
 }
 
-# Total tickers in watchlist: 40
-tickers = [
-    "AAPL",
-    "AMZN",
-    "ANET",
-    "AVGO",
-    "AXON",
-    "BA",
-    "BE",
-    "BLK",
-    "CAT",
-    "COIN",
-    "COST",
-    "CRWD",
-    "DDOG",
-    "ETN",
-    "GEV",
-    "GLW",
-    "GOOGL",
-    "GS",
-    "ISRG",
-    "JPM",
-    "LLY",
-    "META",
-    "MRVL",
-    "MSFT",
-    "MU",
-    "NFLX",
-    "NOC",
-    "NVDA",
-    "PLTR",
-    "QQQ",
-    "REGN",
-    "RMD",
-    "RTX",
-    "SNOW",
-    "SPOT",
-    "SPY",
-    "TSM",
-    "V",
-    "VRT",
-    "VRTX",
-]
+tickers = list(WATCHLIST.keys())
 
 # Explicit UTC -> America/New_York conversion (EST/EDT DST-safe)
 NY_TZ = ZoneInfo("America/New_York")
@@ -111,22 +78,26 @@ session = requests.Session()
 headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 
-def safe_api_get(url, retries=3, delay=2, extra_headers=None):
-    for _ in range(retries):
+def safe_api_get(url, retries=4, delay=5, timeout=30, extra_headers=None):
+    for attempt in range(retries):
         try:
-            res = session.get(url, headers=extra_headers or {}, timeout=15)
+            res = session.get(url, headers=extra_headers or {}, timeout=timeout)
             if res.status_code == 200:
                 data = res.json()
                 if isinstance(data, dict) and data.get("error"):
-                    time.sleep(delay)
+                    time.sleep(delay * (attempt + 1))
                     continue
                 return data
             elif res.status_code in (429, 403):
-                time.sleep(delay)
+                wait_time = delay * (attempt + 1)
+                print(f"   ⏳ Rate limited ({res.status_code}). Waiting {wait_time}s before retry {attempt + 1}/{retries}...")
+                time.sleep(wait_time)
             else:
-                time.sleep(1)
-        except Exception:
-            time.sleep(1)
+                time.sleep(2)
+        except Exception as e:
+            if attempt == retries - 1:
+                print(f"   ⚠️ Request failed after {retries} attempts: {e}")
+            time.sleep(2)
     return {}
 
 
@@ -151,7 +122,7 @@ def get_historical_data_yahoo(symbol, current_price):
 
     try:
         yf_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=6mo&interval=1d"
-        res = safe_api_get(yf_url, retries=2, delay=1, extra_headers=headers)
+        res = safe_api_get(yf_url, retries=3, delay=2, timeout=30, extra_headers=headers)
         result = res.get("chart", {}).get("result", [])
         if result:
             raw_ts = result[0].get("timestamp", []) or []
@@ -227,7 +198,7 @@ def get_earnings_move_yahoo(symbol, earn_date_str, hour_timing, ny_today):
             return 0.0, False
 
         yf_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=3mo&interval=1d"
-        res = safe_api_get(yf_url, retries=2, delay=1, extra_headers=headers)
+        res = safe_api_get(yf_url, retries=2, delay=2, timeout=30, extra_headers=headers)
         result = res.get("chart", {}).get("result", [])
         if result:
             raw_ts = result[0].get("timestamp", []) or []
@@ -271,9 +242,6 @@ def get_month_info(date_str):
 
 
 def get_gauge_bg_color(pct):
-    # 0-40%: Bright Green (#22c55e) -> Yellow (#facc15)
-    # 40-60%: Yellow (#facc15)
-    # 60-100%: Yellow (#facc15) -> Bright Red (#ef4444)
     p = max(0.0, min(100.0, float(pct)))
     if p <= 40.0:
         t = p / 40.0
@@ -309,15 +277,12 @@ def get_return_badge_html(val, min_threshold=0.0):
 
 
 def get_header_bg_color(val, min_val, max_val):
-    # Within 5% of 6-month high -> bright green override
     if val >= -5.0:
         return "background: rgba(22, 163, 74, 0.9); border: 1px solid rgba(34, 197, 94, 1.0);"
 
-    # Single-item group or identical peak returns
     if max_val == min_val:
         return "background: rgba(56, 189, 248, 0.25); border: 1px solid rgba(56, 189, 248, 0.45);"
 
-    # Interpolate Dark Red (#991b1b) -> Bright Green (#16a34a)
     factor = max(0.0, min(1.0, (val - min_val) / (max_val - min_val)))
     r = int(153 + (22 - 153) * factor)
     g = int(27 + (163 - 27) * factor)
@@ -344,31 +309,34 @@ past_week_str = (today - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
 today_str = today.strftime("%Y-%m-%d")
 future_str = (today + datetime.timedelta(days=180)).strftime("%Y-%m-%d")
 
-# 1:1 Square SVG Dimensions
 SVG_WIDTH, SVG_HEIGHT = 200, 200
+FINNHUB_PACE = 0.35
 
 for idx, symbol in enumerate(tickers, 1):
     try:
         quote_url = f"https://finnhub.io/api/v1/quote?symbol={symbol}&token={API_KEY}"
-        quote_res = safe_api_get(quote_url, delay=2)
+        quote_res = safe_api_get(quote_url, retries=4, delay=5, timeout=30)
         last_price = float(quote_res.get("c", 0) or 0) if isinstance(quote_res, dict) else 0.0
         daily_return_pct = float(quote_res.get("dp", 0) or 0) if isinstance(quote_res, dict) else 0.0
+        time.sleep(FINNHUB_PACE)
+
         if not last_price:
+            print(f"[{idx}/{len(tickers)}] ⚠️ Skipping {symbol}: no quote data returned from Finnhub")
             continue
-        time.sleep(0.2)
 
         profile_url = f"https://finnhub.io/api/v1/stock/profile2?symbol={symbol}&token={API_KEY}"
-        profile_res = safe_api_get(profile_url, delay=2)
+        profile_res = safe_api_get(profile_url, retries=4, delay=5, timeout=30)
         comp_name = (profile_res.get("name") or symbol) if isinstance(profile_res, dict) else symbol
         default_ind = (profile_res.get("finnhubIndustry") or "General Financial") if isinstance(profile_res, dict) else "General Financial"
-        comp_industry = CUSTOM_INDUSTRY_MAP.get(symbol, default_ind).title()
+        comp_industry = WATCHLIST.get(symbol, default_ind).title()
         mkt_cap = float(profile_res.get("marketCapitalization", 0) or 0) if isinstance(profile_res, dict) else 0.0
         mkt_cap_str = f"${mkt_cap:,.0f}M" if mkt_cap else "N/A"
-        time.sleep(0.2)
+        time.sleep(FINNHUB_PACE)
 
         metric_url = f"https://finnhub.io/api/v1/stock/metric?symbol={symbol}&metric=all&token={API_KEY}"
-        metric_res = safe_api_get(metric_url, delay=2)
+        metric_res = safe_api_get(metric_url, retries=4, delay=5, timeout=30)
         metrics = metric_res.get("metric", {}) if isinstance(metric_res, dict) else {}
+        time.sleep(FINNHUB_PACE)
 
         raw_low52 = metrics.get("52WeekLow")
         raw_high52 = metrics.get("52WeekHigh")
@@ -402,6 +370,7 @@ for idx, symbol in enumerate(tickers, 1):
         ma30_svg_points = ""
         month_ends_x = []
         p_max, p_mid, p_min = round(last_price, 2), round(last_price, 2), round(last_price, 2)
+        p_min_raw, p_max_raw = float(last_price), float(last_price)
         d_start, d_mid, d_end = "Start", "Mid", "End"
         is_pos = False
         start_y = SVG_HEIGHT / 2.0
@@ -415,6 +384,8 @@ for idx, symbol in enumerate(tickers, 1):
             is_pos = closes[-1] >= closes[0]
             min_c = min(closes)
             max_c = max(closes)
+            p_min_raw = float(min_c)
+            p_max_raw = float(max_c)
             c_range = (max_c - min_c) if max_c != min_c else 1.0
 
             def to_y(val):
@@ -457,7 +428,6 @@ for idx, symbol in enumerate(tickers, 1):
             "ticker": symbol,
             "name": comp_name,
             "industry": comp_industry,
-            "last": round(last_price, 2),
             "price": round(last_price, 2),
             "supp": round(supp, 2),
             "ma50": round(ma50, 2),
@@ -472,6 +442,8 @@ for idx, symbol in enumerate(tickers, 1):
             "p_max": p_max,
             "p_mid": p_mid,
             "p_min": p_min,
+            "p_min_raw": p_min_raw,
+            "p_max_raw": p_max_raw,
             "d_start": d_start,
             "d_mid": d_mid,
             "d_end": d_end,
@@ -499,8 +471,8 @@ for idx, symbol in enumerate(tickers, 1):
             "pMax": f"{p_max:,.2f}",
             "pMid": f"{p_mid:,.2f}",
             "pMin": f"{p_min:,.2f}",
-            "pMinRaw": p_min,
-            "pMaxRaw": p_max,
+            "pMinRaw": p_min_raw,
+            "pMaxRaw": p_max_raw,
             "dStart": d_start,
             "dMid": d_mid,
             "dEnd": d_end,
@@ -518,16 +490,17 @@ for idx, symbol in enumerate(tickers, 1):
 
         data_list.append(stock_item)
         master_list.append(stock_item)
-        time.sleep(0.2)
 
         # Quarterly Earnings Schedule (-30 days to +180 days)
         earn_url = f"https://finnhub.io/api/v1/calendar/earnings?from={past_earnings_str}&to={future_str}&symbol={symbol}&token={API_KEY}"
-        earn_res = safe_api_get(earn_url, delay=2)
+        earn_res = safe_api_get(earn_url, retries=4, delay=5, timeout=30)
         earn_cal = earn_res.get("earningsCalendar", []) if isinstance(earn_res, dict) else []
+        time.sleep(FINNHUB_PACE)
 
         if earn_cal:
             earn_cal.sort(key=lambda x: x.get("date", "9999-99-99"))
-            next_earn = next((e for e in earn_cal if e.get("date", "") >= past_earnings_str), earn_cal[0])
+            upcoming = [e for e in earn_cal if e.get("date", "") >= today_str]
+            next_earn = upcoming[0] if upcoming else earn_cal[-1]
             earn_date_str = next_earn.get("date", "N/A")
             eps_est = next_earn.get("epsEstimate")
             eps_act = next_earn.get("epsActual")
@@ -600,11 +573,10 @@ for idx, symbol in enumerate(tickers, 1):
                 "price": round(last_price, 2),
                 "earn_move": '<span style="color:var(--text-muted);">-</span>',
             })
-        time.sleep(0.2)
 
         # Recent Company News (past 7 days)
         news_url = f"https://finnhub.io/api/v1/company-news?symbol={symbol}&from={past_week_str}&to={today_str}&token={API_KEY}"
-        news_res = safe_api_get(news_url, delay=2)
+        news_res = safe_api_get(news_url, retries=4, delay=5, timeout=30)
         if isinstance(news_res, list) and len(news_res) > 0:
             top_item = news_res[0]
             dt_stamp = top_item.get("datetime", 0)
@@ -620,7 +592,7 @@ for idx, symbol in enumerate(tickers, 1):
                 "url": top_item.get("url") or "#",
                 "date": date_formatted,
             })
-        time.sleep(0.2)
+        time.sleep(FINNHUB_PACE)
 
         # Significant Movers Filter
         if abs(daily_return_pct) >= 3.0 or abs(return_10d_pct) >= 5.0 or abs(return_30d_pct) >= 8.0 or vol_ratio >= 1.5:
@@ -638,9 +610,9 @@ for idx, symbol in enumerate(tickers, 1):
 
         print(f"[{idx}/{len(tickers)}] ✅ Loaded {symbol}: ${last_price:.2f} [{comp_industry}] (6M Peak: {ret_peak_curr:+.1f}%)")
     except Exception as e:
-        print(f"Error processing {symbol}: {e}")
+        print(f"[{idx}/{len(tickers)}] ❌ Error processing {symbol}: {e}")
 
-print("\n✅ Data processing complete! Building Purple Dashboard...")
+print(f"\n✅ Data processing complete! Loaded {len(data_list)}/{len(tickers)} tickers. Building Purple Dashboard...")
 
 # ==========================================
 # 🧮 MARKET HOTNESS SPEED DIAL & SORTING
@@ -697,7 +669,7 @@ def build_watchlist_rows(items):
     rows = ""
     for item in items:
         calc_pct = lambda val: max(0.0, min(100.0, ((val - item["low52"]) / (item["high52"] - item["low52"])) * 100.0)) if item["high52"] > item["low52"] else 50.0
-        pct_last = calc_pct(item["last"])
+        pct_last = calc_pct(item["price"])
         pct_supp = calc_pct(item["supp"])
         pct_ma50 = calc_pct(item["ma50"])
         pct_ma200 = calc_pct(item["ma200"])
@@ -714,11 +686,11 @@ def build_watchlist_rows(items):
                     <div class="marker-orange" style="left: {pct_supp:.1f}%;" title="${t} Support: ${item['supp']:,.2f}"></div>
                     <div class="marker-yellow" style="left: {pct_ma50:.1f}%;" title="${t} 50d MA: ${item['ma50']:,.2f}"></div>
                     <div class="marker-red" style="left: {pct_ma200:.1f}%;" title="${t} 200d MA: ${item['ma200']:,.2f}"></div>
-                    <div class="marker-cyan" style="left: {pct_last:.1f}%;" title="${t} Price: ${item['last']:,.2f}"></div>
+                    <div class="marker-cyan" style="left: {pct_last:.1f}%;" title="${t} Price: ${item['price']:,.2f}"></div>
                 </div>
             </td>
             <td class="col-low52 clickable-cell" onclick="showSidePopup(event, '{t}')">${item['low52']:,.2f}</td>
-            <td class="col-price clickable-cell" onclick="showSidePopup(event, '{t}')"><strong>${item['last']:,.2f}</strong></td>
+            <td class="col-price clickable-cell" onclick="showSidePopup(event, '{t}')"><strong>${item['price']:,.2f}</strong></td>
             <td class="col-high52 clickable-cell" onclick="showSidePopup(event, '{t}')">${item['high52']:,.2f}</td>
             <td class="col-mini-gauge clickable-cell" onclick="showSidePopup(event, '{t}')" style="{gauge_style} border-radius:3px;">
                 <span class="gauge-number">{item['pct']:.1f}%</span>
@@ -820,10 +792,11 @@ def build_industry_grouped_grid(items):
     for ind, stock_items in sorted(industry_dict.items()):
         group_slug = "".join(c for c in ind if c.isalnum())
         group_peak_rets = [s["ret_peak_curr"] for s in stock_items]
-        min_ret = min(group_peak_rets)
-        max_ret = max(group_peak_rets)
+        non_peak_rets = [r for r in group_peak_rets if r < -5.0]
+        scale_rets = non_peak_rets if non_peak_rets else group_peak_rets
+        min_ret = min(scale_rets)
+        max_ret = max(scale_rets)
 
-        # Sort stocks inside each group closest-to-peak first
         sorted_items = sorted(stock_items, key=lambda x: x["ret_peak_curr"], reverse=True)
 
         cards_html = ""
@@ -852,7 +825,7 @@ def build_industry_grouped_grid(items):
                 <div class="chart-stats-row">
                     <div class="chart-col">
                         <div class="inline-chart-wrap square-chart-wrap">
-                            <svg class="inline-svg sync-group-{group_slug}" data-closes="{closes_json}" data-dates="{dates_json}" data-min="{item['p_min']}" data-max="{item['p_max']}" viewBox="0 0 200 200" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display:block; cursor:crosshair; touch-action:none;">
+                            <svg class="inline-svg sync-group-{group_slug}" data-closes="{closes_json}" data-dates="{dates_json}" data-min="{item['p_min_raw']}" data-max="{item['p_max_raw']}" viewBox="0 0 200 200" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display:block; cursor:crosshair; touch-action:none;">
                                 <line x1="0" y1="50" x2="200" y2="50" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
                                 <line x1="0" y1="100" x2="200" y2="100" stroke="rgba(255,255,255,0.20)" stroke-dasharray="2,2"/>
                                 <line x1="0" y1="150" x2="200" y2="150" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
@@ -917,10 +890,8 @@ earnings_header_html = '<thead><tr class="earnings-row"><th class="col-earn-tick
 news_header_html = '<thead><tr class="news-row"><th class="col-news-ticker">Ticker</th><th class="col-news-headline">Latest Article Headline</th><th class="col-news-source">Source</th><th class="col-news-date">Published (ET)</th></tr></thead>'
 master_header_html = '<thead><tr class="master-row"><th class="col-master-ticker">Ticker</th><th class="col-master-name">Company Name</th><th class="col-master-industry">Industry</th><th class="col-master-price" style="text-align:right;">Price</th><th class="col-master-cap" style="text-align:right;">Market Cap</th><th class="col-master-gauge" style="text-align:center;">52W Pos</th></tr></thead>'
 
-# Safe JSON injection for client-side popups
 stock_data_js = json.dumps(popup_data_map).replace("</", "<\\/")
 
-# Plain string CSS (not an f-string) to prevent brace SyntaxErrors
 css_block = """
 :root {
     --bg-dark: #130924;
@@ -1328,7 +1299,6 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
 }
 """
 
-# Plain string JS (not an f-string) to prevent ternary/template SyntaxErrors
 js_block = """
 <script>
 const STOCK_DATA = __STOCK_DATA_JSON__;
@@ -1809,12 +1779,10 @@ print(f"\n🌐 Dashboard saved to: {output_path}")
 print(f"🔁 Mirrored to: {index_path}")
 print(f"⏱️ Timestamp included: {generation_timestamp_str}")
 
-# Auto-commit and push to GitHub (main branch)
+# Auto-commit and push dashboard HTML to GitHub (main branch)
 try:
     print("\n🔄 Syncing and pushing dashboard to GitHub...")
     subprocess.run(["git", "add", output_path, index_path], cwd=script_dir, check=True)
-    if "__file__" in globals():
-        subprocess.run(["git", "add", os.path.abspath(__file__)], cwd=script_dir, check=True)
     diff_check = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=script_dir)
     if diff_check.returncode != 0:
         commit_message = f"Auto-update stock dashboard for {today.strftime('%b %d, %Y')}"
