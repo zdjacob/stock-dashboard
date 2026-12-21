@@ -20,7 +20,6 @@ API_KEY = os.getenv("FINNHUB_API_KEY", "d9rihopr01qoo7o4k3igd9rihopr01qoo7o4k3j0
 # Single source of truth: Ticker -> Custom Industry (41 tickers total)
 WATCHLIST = {
     "AAPL": "Big Guys",
-    "ABBV": "Biotech And Healthcare",
     "AMZN": "Big Guys",
     "ANET": "Engineering And Chips",
     "AVGO": "Semiconductors",
@@ -311,7 +310,7 @@ today_str = today.strftime("%Y-%m-%d")
 future_str = (today + datetime.timedelta(days=180)).strftime("%Y-%m-%d")
 
 SVG_WIDTH, SVG_HEIGHT = 200, 200
-FINNHUB_PACE = 1
+FINNHUB_PACE = 1.5
 
 for idx, symbol in enumerate(tickers, 1):
     try:
