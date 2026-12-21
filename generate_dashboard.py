@@ -311,7 +311,7 @@ today_str = today.strftime("%Y-%m-%d")
 future_str = (today + datetime.timedelta(days=180)).strftime("%Y-%m-%d")
 
 SVG_WIDTH, SVG_HEIGHT = 200, 200
-FINNHUB_PACE = 1
+FINNHUB_PACE = 1.5
 
 for idx, symbol in enumerate(tickers, 1):
     try:
