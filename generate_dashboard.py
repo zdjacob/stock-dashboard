@@ -20,7 +20,6 @@ API_KEY = os.getenv("FINNHUB_API_KEY", "d9rihopr01qoo7o4k3igd9rihopr01qoo7o4k3j0
 # Single source of truth: Ticker -> Custom Industry (41 tickers total)
 WATCHLIST = {
     "AAPL": "Big Guys",
-    "ABBV": "Biotech And Healthcare",
     "AMZN": "Big Guys",
     "ANET": "Engineering And Chips",
     "AVGO": "Semiconductors",
