@@ -17,9 +17,10 @@ import requests
 # ==========================================
 API_KEY = os.getenv("FINNHUB_API_KEY", "d9rihopr01qoo7o4k3igd9rihopr01qoo7o4k3j0")
 
-# Single source of truth: Ticker -> Custom Industry (40 tickers total)
+# Single source of truth: Ticker -> Custom Industry (41 tickers total)
 WATCHLIST = {
     "AAPL": "Big Guys",
+    "ABBV": "Biotech And Healthcare",
     "AMZN": "Big Guys",
     "ANET": "Engineering And Chips",
     "AVGO": "Semiconductors",
@@ -78,7 +79,7 @@ session = requests.Session()
 headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 
-def safe_api_get(url, retries=4, delay=5, timeout=30, extra_headers=None):
+def safe_api_get(url, retries=4, delay=5, timeout=60, extra_headers=None):
     for attempt in range(retries):
         try:
             res = session.get(url, headers=extra_headers or {}, timeout=timeout)
@@ -122,7 +123,7 @@ def get_historical_data_yahoo(symbol, current_price):
 
     try:
         yf_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=6mo&interval=1d"
-        res = safe_api_get(yf_url, retries=3, delay=2, timeout=30, extra_headers=headers)
+        res = safe_api_get(yf_url, retries=3, delay=2, timeout=60, extra_headers=headers)
         result = res.get("chart", {}).get("result", [])
         if result:
             raw_ts = result[0].get("timestamp", []) or []
@@ -198,7 +199,7 @@ def get_earnings_move_yahoo(symbol, earn_date_str, hour_timing, ny_today):
             return 0.0, False
 
         yf_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=3mo&interval=1d"
-        res = safe_api_get(yf_url, retries=2, delay=2, timeout=30, extra_headers=headers)
+        res = safe_api_get(yf_url, retries=2, delay=2, timeout=60, extra_headers=headers)
         result = res.get("chart", {}).get("result", [])
         if result:
             raw_ts = result[0].get("timestamp", []) or []
@@ -315,7 +316,7 @@ FINNHUB_PACE = 0.35
 for idx, symbol in enumerate(tickers, 1):
     try:
         quote_url = f"https://finnhub.io/api/v1/quote?symbol={symbol}&token={API_KEY}"
-        quote_res = safe_api_get(quote_url, retries=4, delay=5, timeout=30)
+        quote_res = safe_api_get(quote_url, retries=4, delay=5, timeout=60)
         last_price = float(quote_res.get("c", 0) or 0) if isinstance(quote_res, dict) else 0.0
         daily_return_pct = float(quote_res.get("dp", 0) or 0) if isinstance(quote_res, dict) else 0.0
         time.sleep(FINNHUB_PACE)
@@ -325,7 +326,7 @@ for idx, symbol in enumerate(tickers, 1):
             continue
 
         profile_url = f"https://finnhub.io/api/v1/stock/profile2?symbol={symbol}&token={API_KEY}"
-        profile_res = safe_api_get(profile_url, retries=4, delay=5, timeout=30)
+        profile_res = safe_api_get(profile_url, retries=4, delay=5, timeout=60)
         comp_name = (profile_res.get("name") or symbol) if isinstance(profile_res, dict) else symbol
         default_ind = (profile_res.get("finnhubIndustry") or "General Financial") if isinstance(profile_res, dict) else "General Financial"
         comp_industry = WATCHLIST.get(symbol, default_ind).title()
@@ -334,7 +335,7 @@ for idx, symbol in enumerate(tickers, 1):
         time.sleep(FINNHUB_PACE)
 
         metric_url = f"https://finnhub.io/api/v1/stock/metric?symbol={symbol}&metric=all&token={API_KEY}"
-        metric_res = safe_api_get(metric_url, retries=4, delay=5, timeout=30)
+        metric_res = safe_api_get(metric_url, retries=4, delay=5, timeout=60)
         metrics = metric_res.get("metric", {}) if isinstance(metric_res, dict) else {}
         time.sleep(FINNHUB_PACE)
 
@@ -493,7 +494,7 @@ for idx, symbol in enumerate(tickers, 1):
 
         # Quarterly Earnings Schedule (-30 days to +180 days)
         earn_url = f"https://finnhub.io/api/v1/calendar/earnings?from={past_earnings_str}&to={future_str}&symbol={symbol}&token={API_KEY}"
-        earn_res = safe_api_get(earn_url, retries=4, delay=5, timeout=30)
+        earn_res = safe_api_get(earn_url, retries=4, delay=5, timeout=60)
         earn_cal = earn_res.get("earningsCalendar", []) if isinstance(earn_res, dict) else []
         time.sleep(FINNHUB_PACE)
 
@@ -576,7 +577,7 @@ for idx, symbol in enumerate(tickers, 1):
 
         # Recent Company News (past 7 days)
         news_url = f"https://finnhub.io/api/v1/company-news?symbol={symbol}&from={past_week_str}&to={today_str}&token={API_KEY}"
-        news_res = safe_api_get(news_url, retries=4, delay=5, timeout=30)
+        news_res = safe_api_get(news_url, retries=4, delay=5, timeout=60)
         if isinstance(news_res, list) and len(news_res) > 0:
             top_item = news_res[0]
             dt_stamp = top_item.get("datetime", 0)
@@ -907,7 +908,7 @@ css_block = """
     --border-color: #3b2063;
     --channel-bar: #582f91;
 }
-* {
+- {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
