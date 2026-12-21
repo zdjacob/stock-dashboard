@@ -43,13 +43,15 @@ CUSTOM_INDUSTRY_MAP = {
     "COST": "Consumer",
     "SPOT": "Consumer",
     "NFLX": "Consumer",
+    "SPY": "Market ETFs",
+    "QQQ": "Market ETFs",
 }
 
 tickers = [
     "AAPL", "AMZN", "ANET", "AVGO", "AXON", "BA", "BE", "BLK", "CAT", "COIN",
     "COST", "CRWD", "DDOG", "ETN", "GEV", "GLW", "GOOGL", "GS", "ISRG", "JPM",
-    "LLY", "MRVL", "MSFT", "MU", "NFLX", "NVDA", "PLTR", "REGN", "SNOW", "SPOT",
-    "TSM", "V", "VRT", "VRTX",
+    "LLY", "MRVL", "MSFT", "MU", "NFLX", "NVDA", "PLTR", "QQQ", "REGN", "SNOW",
+    "SPOT", "SPY", "TSM", "V", "VRT", "VRTX",
 ]
 
 # Explicit UTC -> America/New_York conversion (EST/EDT DST-safe)
