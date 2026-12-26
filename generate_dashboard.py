@@ -17,7 +17,7 @@ import requests
 # ==========================================
 API_KEY = os.getenv("FINNHUB_API_KEY", "d9rihopr01qoo7o4k3igd9rihopr01qoo7o4k3j0")
 
-# Single source of truth: Ticker -> Custom Industry (41 tickers total)
+# Single source of truth: Ticker -> Custom Industry (40 tickers total)
 WATCHLIST = {
     "AAPL": "Big Guys",
     "AMZN": "Big Guys",
@@ -818,7 +818,6 @@ def build_industry_grouped_grid(items):
             <div class="bottom-card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px; font-family:monospace; font-size:0.78rem; {header_style} padding:3px 6px; border-radius:4px;">
                     <span style="color:#ffffff; font-weight:bold; text-shadow:0px 1px 2px rgba(0,0,0,0.85);">${t}</span>
-                    <span class="card-hover-display" style="color:#f8fafc; font-weight:bold; font-size:0.66rem; text-shadow:0px 1px 2px rgba(0,0,0,0.85);">Hover chart</span>
                 </div>
                 <div style="font-size:0.66rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:5px;" title="{name}">{name}</div>
 
@@ -835,6 +834,10 @@ def build_industry_grouped_grid(items):
                                 <line class="inline-line-x" x1="0" y1="0" x2="0" y2="200" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
                                 <line class="inline-line-y" x1="0" y1="0" x2="200" y2="0" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
                                 <circle class="inline-dot" cx="0" cy="0" r="3.5" fill="var(--accent-cyan)" stroke="#fff" stroke-width="1" style="display:none;"/>
+                                <g class="inline-tooltip" style="display:none; pointer-events:none;">
+                                    <rect class="inline-tooltip-bg" x="0" y="0" width="136" height="22" rx="4" fill="rgba(19, 9, 36, 0.94)" stroke="rgba(56, 189, 248, 0.8)" stroke-width="1"/>
+                                    <text class="inline-tooltip-text" x="6" y="14.5" fill="#f8fafc" font-size="9.5" font-family="monospace" font-weight="bold"></text>
+                                </g>
                             </svg>
                         </div>
                         <div class="chart-date-axis">
@@ -907,7 +910,7 @@ css_block = """
     --border-color: #3b2063;
     --channel-bar: #582f91;
 }
-- {
+* {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
@@ -1528,8 +1531,9 @@ document.addEventListener('DOMContentLoaded', function() {
                     const oLineX = otherSvg.querySelector('.inline-line-x');
                     const oLineY = otherSvg.querySelector('.inline-line-y');
                     const oDot = otherSvg.querySelector('.inline-dot');
-                    const oCardBox = otherSvg.closest('.bottom-card');
-                    const oDisplayHeader = oCardBox ? oCardBox.querySelector('.card-hover-display') : null;
+                    const oTip = otherSvg.querySelector('.inline-tooltip');
+                    const oTipText = otherSvg.querySelector('.inline-tooltip-text');
+                    const oTipBg = otherSvg.querySelector('.inline-tooltip-bg');
 
                     const mappedIdx = Math.min(index, oCloses.length - 1);
                     const oVal = oCloses[mappedIdx];
@@ -1538,7 +1542,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     const pctChange = oVal > 0 ? ((endVal - oVal) / oVal) * 100 : 0.0;
                     const retSign = pctChange >= 0 ? '+' : '';
                     const retStr = retSign + pctChange.toFixed(1) + '%';
-                    const colorStyle = pctChange > 0 ? 'color:#86efac;' : (pctChange < 0 ? 'color:#fca5a5;' : 'color:#f8fafc;');
+                    const fillCol = pctChange > 0 ? '#86efac' : (pctChange < 0 ? '#fca5a5' : '#f8fafc');
 
                     const xCoord = (mappedIdx / (oCloses.length - 1)) * 200;
                     const cRange = (oMax !== oMin) ? (oMax - oMin) : 1.0;
@@ -1559,10 +1563,16 @@ document.addEventListener('DOMContentLoaded', function() {
                         oDot.setAttribute('cy', yCoord);
                         oDot.style.display = 'block';
                     }
-                    if (oDisplayHeader) {
-                        oDisplayHeader.innerHTML =
+                    if (oTip && oTipText && oTipBg) {
+                        oTipText.innerHTML =
                             oDateStr + ': $' + oVal.toFixed(2) +
-                            ' (<span style="font-weight:bold; ' + colorStyle + '">' + retStr + '</span>)';
+                            ' <tspan fill="' + fillCol + '">(' + retStr + ')</tspan>';
+                        const tipWidth = Math.max(120, Math.min(188, (oDateStr + ': $' + oVal.toFixed(2) + ' (' + retStr + ')').length * 6.2 + 12));
+                        const tipX = (xCoord + tipWidth + 8 > 200) ? Math.max(2, xCoord - tipWidth - 6) : xCoord + 6;
+                        const tipY = Math.max(4, Math.min(yCoord - 11, 174));
+                        oTipBg.setAttribute('width', tipWidth);
+                        oTip.setAttribute('transform', 'translate(' + tipX + ', ' + tipY + ')');
+                        oTip.style.display = 'block';
                     }
                 });
             }
@@ -1573,15 +1583,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     const lx = otherSvg.querySelector('.inline-line-x');
                     const ly = otherSvg.querySelector('.inline-line-y');
                     const dot = otherSvg.querySelector('.inline-dot');
+                    const tip = otherSvg.querySelector('.inline-tooltip');
                     if (lx) lx.style.display = 'none';
                     if (ly) ly.style.display = 'none';
                     if (dot) dot.style.display = 'none';
-                    const cardBox = otherSvg.closest('.bottom-card');
-                    const headerEl = cardBox ? cardBox.querySelector('.card-hover-display') : null;
-                    if (headerEl) {
-                        headerEl.innerHTML = 'Hover chart';
-                        headerEl.style.color = '#f8fafc';
-                    }
+                    if (tip) tip.style.display = 'none';
                 });
             });
             svgEl.addEventListener('touchstart', function(e) {
