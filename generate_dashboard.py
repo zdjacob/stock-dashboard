@@ -859,6 +859,9 @@ def build_industry_grouped_grid(items):
                             <tr><th>3M Ret</th><td class="{_ret_class(item['ret_3m'])}">{item['ret_3m']:+.1f}%</td></tr>
                             <tr><th>6M Ret</th><td class="{_ret_class(item['ret_6mo'])}">{item['ret_6mo']:+.1f}%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="{_ret_class(item['ret_peak_curr'])}">{item['ret_peak_curr']:+.1f}%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -1230,7 +1233,8 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
 }
 .stats-table {
     width: 100%;
-    height: 185px;
+    min-height: 185px;
+    height: auto;
     border-collapse: collapse;
     table-layout: fixed;
     background: rgba(19, 9, 36, 0.85);
@@ -1273,6 +1277,12 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
 .stats-val-neg  { color: #f87171 !important; }
 .stats-val-flat { color: #e2e8f0 !important; }
 .stats-val-52w  { color: var(--accent-yellow) !important; }
+.stats-table tr.hover-row {
+    background: rgba(56, 189, 248, 0.08) !important;
+}
+.stats-table tr.hover-row th {
+    color: var(--accent-cyan);
+}
 
 /* Floating Side Popup Card */
 #sideSparklinePopup {
@@ -1534,6 +1544,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     const oTip = otherSvg.querySelector('.inline-tooltip');
                     const oTipText = otherSvg.querySelector('.inline-tooltip-text');
                     const oTipBg = otherSvg.querySelector('.inline-tooltip-bg');
+                    const oCardBox = otherSvg.closest('.bottom-card');
+                    const oHoverDate = oCardBox ? oCardBox.querySelector('.stat-hover-date') : null;
+                    const oHoverPrice = oCardBox ? oCardBox.querySelector('.stat-hover-price') : null;
+                    const oHoverRet = oCardBox ? oCardBox.querySelector('.stat-hover-ret') : null;
 
                     const mappedIdx = Math.min(index, oCloses.length - 1);
                     const oVal = oCloses[mappedIdx];
@@ -1563,6 +1577,12 @@ document.addEventListener('DOMContentLoaded', function() {
                         oDot.setAttribute('cy', yCoord);
                         oDot.style.display = 'block';
                     }
+                    if (oHoverDate) oHoverDate.textContent = oDateStr;
+                    if (oHoverPrice) oHoverPrice.textContent = '$' + oVal.toFixed(2);
+                    if (oHoverRet) {
+                        oHoverRet.textContent = retStr;
+                        oHoverRet.style.color = fillCol;
+                    }
                     if (oTip && oTipText && oTipBg) {
                         oTipText.innerHTML =
                             oDateStr + ': $' + oVal.toFixed(2) +
@@ -1588,6 +1608,19 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (ly) ly.style.display = 'none';
                     if (dot) dot.style.display = 'none';
                     if (tip) tip.style.display = 'none';
+
+                    const cardBox = otherSvg.closest('.bottom-card');
+                    if (cardBox) {
+                        const hd = cardBox.querySelector('.stat-hover-date');
+                        const hp = cardBox.querySelector('.stat-hover-price');
+                        const hr = cardBox.querySelector('.stat-hover-ret');
+                        if (hd) hd.textContent = '-';
+                        if (hp) hp.textContent = '-';
+                        if (hr) {
+                            hr.textContent = '-';
+                            hr.style.color = '';
+                        }
+                    }
                 });
             });
             svgEl.addEventListener('touchstart', function(e) {

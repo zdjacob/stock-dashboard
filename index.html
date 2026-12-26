@@ -339,7 +339,8 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
 }
 .stats-table {
     width: 100%;
-    height: 185px;
+    min-height: 185px;
+    height: auto;
     border-collapse: collapse;
     table-layout: fixed;
     background: rgba(19, 9, 36, 0.85);
@@ -382,6 +383,12 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
 .stats-val-neg  { color: #f87171 !important; }
 .stats-val-flat { color: #e2e8f0 !important; }
 .stats-val-52w  { color: var(--accent-yellow) !important; }
+.stats-table tr.hover-row {
+    background: rgba(56, 189, 248, 0.08) !important;
+}
+.stats-table tr.hover-row th {
+    color: var(--accent-cyan);
+}
 
 /* Floating Side Popup Card */
 #sideSparklinePopup {
@@ -417,7 +424,7 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
         <div>
             <h1>📈 Jacob's Stock Watchlist &amp; Technical Dashboard</h1>
             <div class="header-meta" style="margin-top:4px;">
-                <span class="timestamp-banner">🕒 Generated: Dec 26, 2026 at 15:18:00 EST</span>
+                <span class="timestamp-banner">🕒 Generated: Dec 26, 2026 at 15:35:53 EST</span>
                 <span style="color:var(--text-muted); font-size:0.68rem;">40 Tickers Tracked | Click any row/cell for 6-Month Sparkline</span>
             </div>
         </div>
@@ -2934,6 +2941,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+14.1%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+16.6%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-1.2%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -2987,6 +2997,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+11.6%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+13.3%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-6.3%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3040,6 +3053,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+2.4%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-0.9%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-31.8%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3093,6 +3109,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-18.1%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-25.6%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-32.5%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3151,6 +3170,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+9.8%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+20.8%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-3.5%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3204,6 +3226,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+1.4%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+25.6%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-3.6%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3257,6 +3282,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-2.0%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+35.7%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-5.2%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3310,6 +3338,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-9.6%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+32.2%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-16.0%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3363,6 +3394,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-14.8%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-14.8%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-22.4%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3421,6 +3455,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+33.2%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+69.2%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-1.0%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3474,6 +3511,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+9.6%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+22.5%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-4.0%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3527,6 +3567,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+14.1%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+19.7%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-6.5%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3580,6 +3623,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-0.1%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+9.4%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-6.9%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3633,6 +3679,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+8.2%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+9.7%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-9.1%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3691,6 +3740,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+21.9%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+40.9%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-4.1%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3744,6 +3796,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+14.0%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+11.6%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-5.6%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3797,6 +3852,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-7.8%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-7.5%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-20.7%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3855,6 +3913,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+13.6%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+41.8%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-flat">+0.0%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3908,6 +3969,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-23.8%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-20.1%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-27.1%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3961,6 +4025,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-15.0%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-25.0%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-30.7%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4014,6 +4081,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-26.4%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-31.3%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-31.3%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4067,6 +4137,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-26.7%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-43.0%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-44.6%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4120,6 +4193,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-28.3%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-44.3%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-44.7%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4173,6 +4249,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-38.7%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-42.9%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-46.1%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4226,6 +4305,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-31.7%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-53.0%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-58.1%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4284,6 +4366,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+21.8%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+35.4%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-flat">+0.0%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4337,6 +4422,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+5.1%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+17.5%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-6.9%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4390,6 +4478,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-9.2%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-7.0%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-14.7%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4443,6 +4534,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-12.4%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-23.1%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-28.9%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4496,6 +4590,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-47.9%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-28.6%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-49.4%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4554,6 +4651,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-4.0%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+0.8%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-5.0%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4607,6 +4707,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-8.6%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-5.0%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-10.4%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4665,6 +4768,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+12.9%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+5.1%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-6.9%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4718,6 +4824,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-22.8%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-20.0%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-28.3%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4771,6 +4880,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-29.8%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-37.4%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-37.4%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4824,6 +4936,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-37.0%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-27.5%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-40.7%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4882,6 +4997,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+9.8%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+94.0%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-0.4%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4935,6 +5053,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-pos">+3.0%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+53.0%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-6.9%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -4988,6 +5109,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-11.2%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-pos">+31.4%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-19.1%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -5041,6 +5165,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
                             <tr><th>3M Ret</th><td class="stats-val-neg">-26.6%</td></tr>
                             <tr><th>6M Ret</th><td class="stats-val-neg">-10.9%</td></tr>
                             <tr><th>Peak &rarr; Curr</th><td class="stats-val-neg">-32.9%</td></tr>
+                            <tr class="hover-row"><th>Hover Date</th><td class="stat-hover-date">-</td></tr>
+                            <tr class="hover-row"><th>Hover Price</th><td class="stat-hover-price">-</td></tr>
+                            <tr class="hover-row"><th>To Current</th><td class="stat-hover-ret">-</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -5343,6 +5470,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     const oTip = otherSvg.querySelector('.inline-tooltip');
                     const oTipText = otherSvg.querySelector('.inline-tooltip-text');
                     const oTipBg = otherSvg.querySelector('.inline-tooltip-bg');
+                    const oCardBox = otherSvg.closest('.bottom-card');
+                    const oHoverDate = oCardBox ? oCardBox.querySelector('.stat-hover-date') : null;
+                    const oHoverPrice = oCardBox ? oCardBox.querySelector('.stat-hover-price') : null;
+                    const oHoverRet = oCardBox ? oCardBox.querySelector('.stat-hover-ret') : null;
 
                     const mappedIdx = Math.min(index, oCloses.length - 1);
                     const oVal = oCloses[mappedIdx];
@@ -5372,6 +5503,12 @@ document.addEventListener('DOMContentLoaded', function() {
                         oDot.setAttribute('cy', yCoord);
                         oDot.style.display = 'block';
                     }
+                    if (oHoverDate) oHoverDate.textContent = oDateStr;
+                    if (oHoverPrice) oHoverPrice.textContent = '$' + oVal.toFixed(2);
+                    if (oHoverRet) {
+                        oHoverRet.textContent = retStr;
+                        oHoverRet.style.color = fillCol;
+                    }
                     if (oTip && oTipText && oTipBg) {
                         oTipText.innerHTML =
                             oDateStr + ': $' + oVal.toFixed(2) +
@@ -5397,6 +5534,19 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (ly) ly.style.display = 'none';
                     if (dot) dot.style.display = 'none';
                     if (tip) tip.style.display = 'none';
+
+                    const cardBox = otherSvg.closest('.bottom-card');
+                    if (cardBox) {
+                        const hd = cardBox.querySelector('.stat-hover-date');
+                        const hp = cardBox.querySelector('.stat-hover-price');
+                        const hr = cardBox.querySelector('.stat-hover-ret');
+                        if (hd) hd.textContent = '-';
+                        if (hp) hp.textContent = '-';
+                        if (hr) {
+                            hr.textContent = '-';
+                            hr.style.color = '';
+                        }
+                    }
                 });
             });
             svgEl.addEventListener('touchstart', function(e) {
