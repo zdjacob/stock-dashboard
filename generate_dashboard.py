@@ -1452,6 +1452,9 @@ function updatePopCrosshair(clientX) {
     const currentPrice = popCloses[popCloses.length - 1];
     const retToCurrent = val > 0 ? ((currentPrice - val) / val) * 100 : 0.0;
     const retSign = retToCurrent >= 0 ? '+' : '';
+    const diffToCurrent = currentPrice - val;
+    const diffSign = diffToCurrent >= 0 ? '+' : '-';
+    const diffStr = diffSign + '$' + Math.abs(diffToCurrent).toFixed(2);
     const colorVar = retToCurrent >= 0 ? 'var(--accent-green)' : 'var(--accent-red)';
 
     const xCoord = (index / (popCloses.length - 1)) * svgWidth;
@@ -1476,7 +1479,7 @@ function updatePopCrosshair(clientX) {
     if (hoverTip) {
         hoverTip.innerHTML =
             dateStr + ' : <b>$' + val.toFixed(2) + '</b> (Return to Current: <span style="color:' +
-            colorVar + '">' + retSign + retToCurrent.toFixed(2) + '%</span>)';
+            colorVar + '">' + retSign + retToCurrent.toFixed(2) + '% / ' + diffStr + '</span>)';
     }
 }
 
@@ -1562,6 +1565,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     const pctChange = oVal > 0 ? ((endVal - oVal) / oVal) * 100 : 0.0;
                     const retSign = pctChange >= 0 ? '+' : '';
                     const retStr = retSign + pctChange.toFixed(1) + '%';
+                    const diffToCurrent = endVal - oVal;
+                    const diffSign = diffToCurrent >= 0 ? '+' : '-';
+                    const diffStr = diffSign + '$' + Math.abs(diffToCurrent).toFixed(2);
+                    const combinedRetStr = retStr + ' (' + diffStr + ')';
                     const fillCol = pctChange > 0 ? '#86efac' : (pctChange < 0 ? '#fca5a5' : '#f8fafc');
 
                     const xCoord = (mappedIdx / (oCloses.length - 1)) * 200;
@@ -1586,7 +1593,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (oHoverDate) oHoverDate.textContent = oDateStr;
                     if (oHoverPrice) oHoverPrice.textContent = '$' + oVal.toFixed(2);
                     if (oHoverRet) {
-                        oHoverRet.textContent = retStr;
+                        oHoverRet.textContent = combinedRetStr;
                         oHoverRet.style.color = fillCol;
                     }
                     if (oDateTag && oDateTagText) {
@@ -1604,7 +1611,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                     if (oCompanyLine) {
                         oCompanyLine.innerHTML =
-                            'Return to Current: <span style="font-weight:bold; color:' + fillCol + ';">' + retStr + '</span>' +
+                            'Return to Current: <span style="font-weight:bold; color:' + fillCol + ';">' + combinedRetStr + '</span>' +
                             ' &nbsp;|&nbsp; ' + oDateStr + ' @ $' + oVal.toFixed(2);
                     }
                 });

@@ -424,7 +424,7 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
         <div>
             <h1>📈 Jacob's Stock Watchlist &amp; Technical Dashboard</h1>
             <div class="header-meta" style="margin-top:4px;">
-                <span class="timestamp-banner">🕒 Generated: Dec 26, 2026 at 19:45:35 EST</span>
+                <span class="timestamp-banner">🕒 Generated: Dec 26, 2026 at 20:39:41 EST</span>
                 <span style="color:var(--text-muted); font-size:0.68rem;">40 Tickers Tracked | Click any row/cell for 6-Month Sparkline</span>
             </div>
         </div>
@@ -2109,9 +2109,9 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
         
         <tr class="news-row">
             <td class="col-news-ticker clickable-cell" onclick="showSidePopup(event, 'SPOT')"><span class="ticker-popup-link"><strong>$SPOT</strong></span></td>
-            <td class="col-news-headline"><a href="https://finnhub.io/api/news?id=a1f66d6b94cc37ddc5d4da91c6640270a503146a4b8cc94dd0c25fa173936abf" target="_blank" rel="noopener noreferrer" class="news-link" title="Spotify and YouTube have a Jan. 1 problem">Spotify and YouTube have a Jan. 1 problem</a></td>
+            <td class="col-news-headline"><a href="https://finnhub.io/api/news?id=df1bc0606259dfc8a5ce152c216ca94ede0702fb5d49307ff19b1b9394603622" target="_blank" rel="noopener noreferrer" class="news-link" title="If You Put $1,000 Into Peloton at Its 2021 Peak, What’s Left Wouldn’t Cover One Month of Its $49.99 Membership">If You Put $1,000 Into Peloton at Its 2021 Peak, What’s Left Wouldn’t Cover One Month of Its $49.99 Membership</a></td>
             <td class="col-news-source"><span class="badge-confirmed">Yahoo</span></td>
-            <td class="col-news-date" style="color:var(--text-muted); font-size:0.65rem;">Dec 25, 19:17</td>
+            <td class="col-news-date" style="color:var(--text-muted); font-size:0.65rem;">Dec 26, 09:45</td>
         </tr>
         
         <tr class="news-row">
@@ -5534,6 +5534,9 @@ function updatePopCrosshair(clientX) {
     const currentPrice = popCloses[popCloses.length - 1];
     const retToCurrent = val > 0 ? ((currentPrice - val) / val) * 100 : 0.0;
     const retSign = retToCurrent >= 0 ? '+' : '';
+    const diffToCurrent = currentPrice - val;
+    const diffSign = diffToCurrent >= 0 ? '+' : '-';
+    const diffStr = diffSign + '$' + Math.abs(diffToCurrent).toFixed(2);
     const colorVar = retToCurrent >= 0 ? 'var(--accent-green)' : 'var(--accent-red)';
 
     const xCoord = (index / (popCloses.length - 1)) * svgWidth;
@@ -5558,7 +5561,7 @@ function updatePopCrosshair(clientX) {
     if (hoverTip) {
         hoverTip.innerHTML =
             dateStr + ' : <b>$' + val.toFixed(2) + '</b> (Return to Current: <span style="color:' +
-            colorVar + '">' + retSign + retToCurrent.toFixed(2) + '%</span>)';
+            colorVar + '">' + retSign + retToCurrent.toFixed(2) + '% / ' + diffStr + '</span>)';
     }
 }
 
@@ -5644,6 +5647,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     const pctChange = oVal > 0 ? ((endVal - oVal) / oVal) * 100 : 0.0;
                     const retSign = pctChange >= 0 ? '+' : '';
                     const retStr = retSign + pctChange.toFixed(1) + '%';
+                    const diffToCurrent = endVal - oVal;
+                    const diffSign = diffToCurrent >= 0 ? '+' : '-';
+                    const diffStr = diffSign + '$' + Math.abs(diffToCurrent).toFixed(2);
+                    const combinedRetStr = retStr + ' (' + diffStr + ')';
                     const fillCol = pctChange > 0 ? '#86efac' : (pctChange < 0 ? '#fca5a5' : '#f8fafc');
 
                     const xCoord = (mappedIdx / (oCloses.length - 1)) * 200;
@@ -5668,7 +5675,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (oHoverDate) oHoverDate.textContent = oDateStr;
                     if (oHoverPrice) oHoverPrice.textContent = '$' + oVal.toFixed(2);
                     if (oHoverRet) {
-                        oHoverRet.textContent = retStr;
+                        oHoverRet.textContent = combinedRetStr;
                         oHoverRet.style.color = fillCol;
                     }
                     if (oDateTag && oDateTagText) {
@@ -5686,7 +5693,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                     if (oCompanyLine) {
                         oCompanyLine.innerHTML =
-                            'Return to Current: <span style="font-weight:bold; color:' + fillCol + ';">' + retStr + '</span>' +
+                            'Return to Current: <span style="font-weight:bold; color:' + fillCol + ';">' + combinedRetStr + '</span>' +
                             ' &nbsp;|&nbsp; ' + oDateStr + ' @ $' + oVal.toFixed(2);
                     }
                 });
