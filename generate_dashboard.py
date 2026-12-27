@@ -819,7 +819,7 @@ def build_industry_grouped_grid(items):
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px; font-family:monospace; font-size:0.78rem; {header_style} padding:3px 6px; border-radius:4px;">
                     <span style="color:#ffffff; font-weight:bold; text-shadow:0px 1px 2px rgba(0,0,0,0.85);">${t}</span>
                 </div>
-                <div style="font-size:0.66rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:5px;" title="{name}">{name}</div>
+                <div class="card-company-line" data-default-name="{name}" style="font-size:0.66rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:5px;" title="{name}">{name}</div>
 
                 <div class="chart-stats-row">
                     <div class="chart-col">
@@ -834,9 +834,13 @@ def build_industry_grouped_grid(items):
                                 <line class="inline-line-x" x1="0" y1="0" x2="0" y2="200" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
                                 <line class="inline-line-y" x1="0" y1="0" x2="200" y2="0" stroke="var(--accent-cyan)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
                                 <circle class="inline-dot" cx="0" cy="0" r="3.5" fill="var(--accent-cyan)" stroke="#fff" stroke-width="1" style="display:none;"/>
-                                <g class="inline-tooltip" style="display:none; pointer-events:none;">
-                                    <rect class="inline-tooltip-bg" x="0" y="0" width="136" height="22" rx="4" fill="rgba(19, 9, 36, 0.94)" stroke="rgba(56, 189, 248, 0.8)" stroke-width="1"/>
-                                    <text class="inline-tooltip-text" x="6" y="14.5" fill="#f8fafc" font-size="9.5" font-family="monospace" font-weight="bold"></text>
+                                <g class="inline-date-tag" style="display:none; pointer-events:none;">
+                                    <rect x="-24" y="0" width="48" height="14" rx="2" fill="rgba(56, 189, 248, 0.95)"/>
+                                    <text class="inline-date-tag-text" x="0" y="10" text-anchor="middle" fill="#0f172a" font-size="8.5" font-family="monospace" font-weight="bold"></text>
+                                </g>
+                                <g class="inline-price-tag" style="display:none; pointer-events:none;">
+                                    <rect x="0" y="-7" width="46" height="14" rx="2" fill="rgba(56, 189, 248, 0.95)"/>
+                                    <text class="inline-price-tag-text" x="23" y="3" text-anchor="middle" fill="#0f172a" font-size="8.5" font-family="monospace" font-weight="bold"></text>
                                 </g>
                             </svg>
                         </div>
@@ -1541,10 +1545,12 @@ document.addEventListener('DOMContentLoaded', function() {
                     const oLineX = otherSvg.querySelector('.inline-line-x');
                     const oLineY = otherSvg.querySelector('.inline-line-y');
                     const oDot = otherSvg.querySelector('.inline-dot');
-                    const oTip = otherSvg.querySelector('.inline-tooltip');
-                    const oTipText = otherSvg.querySelector('.inline-tooltip-text');
-                    const oTipBg = otherSvg.querySelector('.inline-tooltip-bg');
+                    const oDateTag = otherSvg.querySelector('.inline-date-tag');
+                    const oDateTagText = otherSvg.querySelector('.inline-date-tag-text');
+                    const oPriceTag = otherSvg.querySelector('.inline-price-tag');
+                    const oPriceTagText = otherSvg.querySelector('.inline-price-tag-text');
                     const oCardBox = otherSvg.closest('.bottom-card');
+                    const oCompanyLine = oCardBox ? oCardBox.querySelector('.card-company-line') : null;
                     const oHoverDate = oCardBox ? oCardBox.querySelector('.stat-hover-date') : null;
                     const oHoverPrice = oCardBox ? oCardBox.querySelector('.stat-hover-price') : null;
                     const oHoverRet = oCardBox ? oCardBox.querySelector('.stat-hover-ret') : null;
@@ -1583,16 +1589,23 @@ document.addEventListener('DOMContentLoaded', function() {
                         oHoverRet.textContent = retStr;
                         oHoverRet.style.color = fillCol;
                     }
-                    if (oTip && oTipText && oTipBg) {
-                        oTipText.innerHTML =
-                            oDateStr + ': $' + oVal.toFixed(2) +
-                            ' <tspan fill="' + fillCol + '">(' + retStr + ')</tspan>';
-                        const tipWidth = Math.max(120, Math.min(188, (oDateStr + ': $' + oVal.toFixed(2) + ' (' + retStr + ')').length * 6.2 + 12));
-                        const tipX = (xCoord + tipWidth + 8 > 200) ? Math.max(2, xCoord - tipWidth - 6) : xCoord + 6;
-                        const tipY = Math.max(4, Math.min(yCoord - 11, 174));
-                        oTipBg.setAttribute('width', tipWidth);
-                        oTip.setAttribute('transform', 'translate(' + tipX + ', ' + tipY + ')');
-                        oTip.style.display = 'block';
+                    if (oDateTag && oDateTagText) {
+                        const clampedX = Math.max(24, Math.min(xCoord, 176));
+                        oDateTag.setAttribute('transform', 'translate(' + clampedX + ', 186)');
+                        oDateTagText.textContent = oDateStr;
+                        oDateTag.style.display = 'block';
+                    }
+                    if (oPriceTag && oPriceTagText) {
+                        const clampedY = Math.max(8, Math.min(yCoord, 178));
+                        const priceTagX = (xCoord > 140) ? 2 : 152;
+                        oPriceTag.setAttribute('transform', 'translate(' + priceTagX + ', ' + clampedY + ')');
+                        oPriceTagText.textContent = '$' + oVal.toFixed(2);
+                        oPriceTag.style.display = 'block';
+                    }
+                    if (oCompanyLine) {
+                        oCompanyLine.innerHTML =
+                            'Return to Current: <span style="font-weight:bold; color:' + fillCol + ';">' + retStr + '</span>' +
+                            ' &nbsp;|&nbsp; ' + oDateStr + ' @ $' + oVal.toFixed(2);
                     }
                 });
             }
@@ -1603,14 +1616,18 @@ document.addEventListener('DOMContentLoaded', function() {
                     const lx = otherSvg.querySelector('.inline-line-x');
                     const ly = otherSvg.querySelector('.inline-line-y');
                     const dot = otherSvg.querySelector('.inline-dot');
-                    const tip = otherSvg.querySelector('.inline-tooltip');
+                    const dt = otherSvg.querySelector('.inline-date-tag');
+                    const pt = otherSvg.querySelector('.inline-price-tag');
                     if (lx) lx.style.display = 'none';
                     if (ly) ly.style.display = 'none';
                     if (dot) dot.style.display = 'none';
-                    if (tip) tip.style.display = 'none';
+                    if (dt) dt.style.display = 'none';
+                    if (pt) pt.style.display = 'none';
 
                     const cardBox = otherSvg.closest('.bottom-card');
                     if (cardBox) {
+                        const cl = cardBox.querySelector('.card-company-line');
+                        if (cl) cl.textContent = cl.getAttribute('data-default-name') || '';
                         const hd = cardBox.querySelector('.stat-hover-date');
                         const hp = cardBox.querySelector('.stat-hover-price');
                         const hr = cardBox.querySelector('.stat-hover-ret');
