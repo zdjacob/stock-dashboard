@@ -338,6 +338,37 @@ for idx, symbol in enumerate(tickers, 1):
         metrics = metric_res.get("metric", {}) if isinstance(metric_res, dict) else {}
         time.sleep(FINNHUB_PACE)
 
+        # Historical P/E series from Finnhub (already fetched above)
+        series_q = metric_res.get("series", {}).get("quarterly", {}) if isinstance(metric_res, dict) else {}
+        series_a = metric_res.get("series", {}).get("annual", {}) if isinstance(metric_res, dict) else {}
+        pe_ttm = metrics.get("peTTM") or metrics.get("peBasicExclExtraTTM")
+
+        pe_raw = series_q.get("pe") or series_a.get("pe") or []
+        pe_raw = sorted(
+            [pt for pt in pe_raw if pt.get("v") is not None and float(pt["v"]) > 0],
+            key=lambda x: x.get("period", ""),
+        )
+        pe_values = [round(float(pt["v"]), 2) for pt in pe_raw]
+        pe_dates = [pt["period"][:7] for pt in pe_raw]  # YYYY-MM
+
+        # Build 200x200 SVG polyline for P/E chart
+        pe_svg_points = ""
+        pe_min_raw, pe_max_raw = 0.0, 0.0
+        pe_d_start, pe_d_mid, pe_d_end = "N/A", "", "N/A"
+        if len(pe_values) > 1:
+            pe_min_raw = min(pe_values)
+            pe_max_raw = max(pe_values)
+            pe_range = (pe_max_raw - pe_min_raw) if pe_max_raw != pe_min_raw else 1.0
+            pe_pts = []
+            for i, pv in enumerate(pe_values):
+                px = (i / (len(pe_values) - 1)) * SVG_WIDTH
+                py = SVG_HEIGHT - ((pv - pe_min_raw) / pe_range) * (SVG_HEIGHT - 20) - 10
+                pe_pts.append(f"{px:.1f},{py:.1f}")
+            pe_svg_points = " ".join(pe_pts)
+            pe_d_start = pe_dates[0]
+            pe_d_mid = pe_dates[len(pe_dates) // 2]
+            pe_d_end = pe_dates[-1]
+
         raw_low52 = metrics.get("52WeekLow")
         raw_high52 = metrics.get("52WeekHigh")
         raw_ma50 = metrics.get("50DayMovingAverage")
@@ -457,6 +488,15 @@ for idx, symbol in enumerate(tickers, 1):
             "chart_closes": closes,
             "chart_dates": formatted_dates,
             "importance_notes": importance_notes,
+            "pe_ttm": round(float(pe_ttm), 2) if pe_ttm else None,
+            "pe_svg_points": pe_svg_points,
+            "pe_values": pe_values,
+            "pe_dates": pe_dates,
+            "pe_min_raw": pe_min_raw,
+            "pe_max_raw": pe_max_raw,
+            "pe_d_start": pe_d_start,
+            "pe_d_mid": pe_d_mid,
+            "pe_d_end": pe_d_end,
         }
 
         popup_data_map[symbol] = {
@@ -808,6 +848,12 @@ def build_industry_grouped_grid(items):
             dates_json = html.escape(json.dumps(item["chart_dates"]), quote=True)
             header_style = get_header_bg_color(item["ret_peak_curr"], min_ret, max_ret)
 
+            has_pe = len(item["pe_values"]) > 1
+            pe_disabled = "" if has_pe else "disabled"
+            pe_btn_title = "Show Historical P/E Chart" if has_pe else "No P/E history available"
+            pe_values_json = html.escape(json.dumps(item["pe_values"]), quote=True)
+            pe_dates_json = html.escape(json.dumps(item["pe_dates"]), quote=True)
+
             month_lines_svg = "".join(
                 f'<line x1="{mx}" y1="0" x2="{mx}" y2="200" stroke="rgba(255,255,255,0.22)" stroke-dasharray="2,3"/>'
                 for mx in item["month_ends"]
@@ -818,6 +864,10 @@ def build_industry_grouped_grid(items):
             <div class="bottom-card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px; font-family:monospace; font-size:0.78rem; {header_style} padding:3px 6px; border-radius:4px;">
                     <span style="color:#ffffff; font-weight:bold; text-shadow:0px 1px 2px rgba(0,0,0,0.85);">${t}</span>
+                    <div class="chart-toggle-group">
+                        <button type="button" class="chart-toggle-btn active" data-mode="price" onclick="toggleCardChart(this, 'price')">Price</button>
+                        <button type="button" class="chart-toggle-btn" data-mode="pe" title="{pe_btn_title}" {pe_disabled} onclick="toggleCardChart(this, 'pe')">P/E</button>
+                    </div>
                 </div>
                 <div class="card-company-line" data-default-name="{name}" style="font-size:0.66rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:5px;" title="{name}">{name}</div>
 
@@ -844,7 +894,26 @@ def build_industry_grouped_grid(items):
                                 </g>
                             </svg>
                         </div>
-                        <div class="chart-date-axis">
+                        <div class="pe-chart-wrap square-chart-wrap" style="display:none;">
+                            <svg class="pe-svg" data-values="{pe_values_json}" data-dates="{pe_dates_json}" data-min="{item['pe_min_raw']}" data-max="{item['pe_max_raw']}" viewBox="0 0 200 200" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display:block; cursor:crosshair; touch-action:none;">
+                                <line x1="0" y1="50" x2="200" y2="50" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
+                                <line x1="0" y1="100" x2="200" y2="100" stroke="rgba(255,255,255,0.20)" stroke-dasharray="2,2"/>
+                                <line x1="0" y1="150" x2="200" y2="150" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
+                                <polyline fill="none" stroke="#c084fc" stroke-width="2" points="{item['pe_svg_points']}"/>
+                                <line class="pe-line-x" x1="0" y1="0" x2="0" y2="200" stroke="var(--accent-yellow)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
+                                <line class="pe-line-y" x1="0" y1="0" x2="200" y2="0" stroke="var(--accent-yellow)" stroke-width="1" stroke-dasharray="1,1" style="display:none;"/>
+                                <circle class="pe-dot" cx="0" cy="0" r="3.5" fill="var(--accent-yellow)" stroke="#0f172a" stroke-width="1" style="display:none;"/>
+                                <g class="pe-date-tag" style="display:none; pointer-events:none;">
+                                    <rect x="-26" y="0" width="52" height="14" rx="2" fill="rgba(250, 204, 21, 0.95)"/>
+                                    <text class="pe-date-tag-text" x="0" y="10" text-anchor="middle" fill="#0f172a" font-size="8.5" font-family="monospace" font-weight="bold"></text>
+                                </g>
+                                <g class="pe-val-tag" style="display:none; pointer-events:none;">
+                                    <rect x="0" y="-7" width="46" height="14" rx="2" fill="rgba(250, 204, 21, 0.95)"/>
+                                    <text class="pe-val-tag-text" x="23" y="3" text-anchor="middle" fill="#0f172a" font-size="8.5" font-family="monospace" font-weight="bold"></text>
+                                </g>
+                            </svg>
+                        </div>
+                        <div class="chart-date-axis" data-price-start="{item['d_start']}" data-price-mid="{item['d_mid']}" data-price-end="{item['d_end']}" data-pe-start="{item['pe_d_start']}" data-pe-mid="{item['pe_d_mid']}" data-pe-end="{item['pe_d_end']}">
                             <span>{item['d_start']}</span>
                             <span>{item['d_mid']}</span>
                             <span>{item['d_end']}</span>
@@ -1288,6 +1357,33 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
     color: var(--accent-cyan);
 }
 
+.chart-toggle-group {
+    display: inline-flex;
+    gap: 2px;
+    background: rgba(15, 23, 42, 0.55);
+    border-radius: 3px;
+    padding: 1px;
+}
+.chart-toggle-btn {
+    background: transparent;
+    border: none;
+    color: #cbd5e1;
+    font-size: 0.60rem;
+    font-family: monospace;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 2px;
+    cursor: pointer;
+}
+.chart-toggle-btn.active {
+    background: var(--accent-cyan);
+    color: #0f172a;
+}
+.chart-toggle-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
 /* Floating Side Popup Card */
 #sideSparklinePopup {
     display: none;
@@ -1337,6 +1433,39 @@ function setRetCell(id, val) {
     const sign = num > 0 ? '+' : '';
     el.innerText = sign + num.toFixed(1) + '%';
     el.className = num > 0 ? 'stats-val-pos' : (num < 0 ? 'stats-val-neg' : 'stats-val-flat');
+}
+
+function toggleCardChart(btn, mode) {
+    const card = btn.closest('.bottom-card');
+    if (!card) return;
+
+    card.querySelectorAll('.chart-toggle-btn').forEach(function(b) {
+        b.classList.toggle('active', b.getAttribute('data-mode') === mode);
+    });
+
+    const priceWrap = card.querySelector('.inline-chart-wrap');
+    const peWrap = card.querySelector('.pe-chart-wrap');
+    const axis = card.querySelector('.chart-date-axis');
+
+    if (mode === 'pe') {
+        if (priceWrap) priceWrap.style.display = 'none';
+        if (peWrap) peWrap.style.display = 'block';
+        if (axis) {
+            axis.innerHTML =
+                '<span>' + axis.getAttribute('data-pe-start') + '</span>' +
+                '<span>' + axis.getAttribute('data-pe-mid') + '</span>' +
+                '<span>' + axis.getAttribute('data-pe-end') + '</span>';
+        }
+    } else {
+        if (priceWrap) priceWrap.style.display = 'block';
+        if (peWrap) peWrap.style.display = 'none';
+        if (axis) {
+            axis.innerHTML =
+                '<span>' + axis.getAttribute('data-price-start') + '</span>' +
+                '<span>' + axis.getAttribute('data-price-mid') + '</span>' +
+                '<span>' + axis.getAttribute('data-price-end') + '</span>';
+        }
+    }
 }
 
 function showSidePopup(event, ticker) {
@@ -1653,6 +1782,85 @@ document.addEventListener('DOMContentLoaded', function() {
             svgEl.addEventListener('touchmove', function(e) {
                 if (e.touches.length > 0) applySync(e.touches[0].clientX);
             }, { passive: true });
+        });
+    });
+
+    document.querySelectorAll('.pe-svg').forEach(function(svgEl) {
+        let vals = [];
+        let dates = [];
+        const pMin = parseFloat(svgEl.getAttribute('data-min')) || 0;
+        const pMax = parseFloat(svgEl.getAttribute('data-max')) || 0;
+        try {
+            vals = JSON.parse(svgEl.getAttribute('data-values') || '[]');
+            dates = JSON.parse(svgEl.getAttribute('data-dates') || '[]');
+        } catch (e) {}
+
+        function updatePeCrosshair(clientX) {
+            if (vals.length < 2) return;
+            const rect = svgEl.getBoundingClientRect();
+            if (rect.width === 0) return;
+
+            const mouseX = Math.max(0, Math.min(clientX - rect.left, rect.width));
+            let idx = Math.round((mouseX / rect.width) * (vals.length - 1));
+            idx = Math.max(0, Math.min(idx, vals.length - 1));
+
+            const val = vals[idx];
+            const dateStr = dates[idx] || '';
+            const xCoord = (idx / (vals.length - 1)) * 200;
+            const range = (pMax !== pMin) ? (pMax - pMin) : 1.0;
+            const yCoord = 200 - ((val - pMin) / range) * 180 - 10;
+
+            const lx = svgEl.querySelector('.pe-line-x');
+            const ly = svgEl.querySelector('.pe-line-y');
+            const dot = svgEl.querySelector('.pe-dot');
+            const dt = svgEl.querySelector('.pe-date-tag');
+            const dtt = svgEl.querySelector('.pe-date-tag-text');
+            const vt = svgEl.querySelector('.pe-val-tag');
+            const vtt = svgEl.querySelector('.pe-val-tag-text');
+
+            if (lx) { lx.setAttribute('x1', xCoord); lx.setAttribute('x2', xCoord); lx.style.display = 'block'; }
+            if (ly) { ly.setAttribute('y1', yCoord); ly.setAttribute('y2', yCoord); ly.style.display = 'block'; }
+            if (dot) { dot.setAttribute('cx', xCoord); dot.setAttribute('cy', yCoord); dot.style.display = 'block'; }
+            if (dt && dtt) {
+                const cx = Math.max(26, Math.min(xCoord, 174));
+                dt.setAttribute('transform', 'translate(' + cx + ', 186)');
+                dtt.textContent = dateStr;
+                dt.style.display = 'block';
+            }
+            if (vt && vtt) {
+                const cy = Math.max(8, Math.min(yCoord, 178));
+                const vx = (xCoord > 140) ? 2 : 152;
+                vt.setAttribute('transform', 'translate(' + vx + ', ' + cy + ')');
+                vtt.textContent = val.toFixed(1) + 'x';
+                vt.style.display = 'block';
+            }
+
+            const cardBox = svgEl.closest('.bottom-card');
+            if (cardBox) {
+                const cl = cardBox.querySelector('.card-company-line');
+                if (cl) cl.innerHTML = 'P/E Ratio: <span style="font-weight:bold; color:#c084fc;">' + val.toFixed(2) + 'x</span> &nbsp;|&nbsp; ' + dateStr;
+                const hd = cardBox.querySelector('.stat-hover-date');
+                const hp = cardBox.querySelector('.stat-hover-price');
+                if (hd) hd.textContent = dateStr;
+                if (hp) hp.textContent = val.toFixed(2) + 'x';
+            }
+        }
+
+        svgEl.addEventListener('mousemove', function(e) { updatePeCrosshair(e.clientX); });
+        svgEl.addEventListener('mouseleave', function() {
+            ['.pe-line-x', '.pe-line-y', '.pe-dot', '.pe-date-tag', '.pe-val-tag'].forEach(function(sel) {
+                const el = svgEl.querySelector(sel);
+                if (el) el.style.display = 'none';
+            });
+            const cardBox = svgEl.closest('.bottom-card');
+            if (cardBox) {
+                const cl = cardBox.querySelector('.card-company-line');
+                if (cl) cl.textContent = cl.getAttribute('data-default-name') || '';
+                const hd = cardBox.querySelector('.stat-hover-date');
+                const hp = cardBox.querySelector('.stat-hover-price');
+                if (hd) hd.textContent = '-';
+                if (hp) hp.textContent = '-';
+            }
         });
     });
 });
