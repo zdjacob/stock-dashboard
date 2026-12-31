@@ -306,6 +306,7 @@ popup_data_map = {}
 
 past_earnings_str = (today - datetime.timedelta(days=30)).strftime("%Y-%m-%d")
 past_week_str = (today - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
+six_mo_cutoff = (today - datetime.timedelta(days=183)).strftime("%Y-%m-%d")
 today_str = today.strftime("%Y-%m-%d")
 future_str = (today + datetime.timedelta(days=180)).strftime("%Y-%m-%d")
 
@@ -338,20 +339,25 @@ for idx, symbol in enumerate(tickers, 1):
         metrics = metric_res.get("metric", {}) if isinstance(metric_res, dict) else {}
         time.sleep(FINNHUB_PACE)
 
-        # Historical P/E series from Finnhub (already fetched above)
+        # Historical P/E series from Finnhub — filtered to the last 6 months (~183 days)
         series_q = metric_res.get("series", {}).get("quarterly", {}) if isinstance(metric_res, dict) else {}
         series_a = metric_res.get("series", {}).get("annual", {}) if isinstance(metric_res, dict) else {}
         pe_ttm = metrics.get("peTTM") or metrics.get("peBasicExclExtraTTM")
 
         pe_raw = series_q.get("pe") or series_a.get("pe") or []
         pe_raw = sorted(
-            [pt for pt in pe_raw if pt.get("v") is not None and float(pt["v"]) > 0],
+            [
+                pt for pt in pe_raw
+                if pt.get("v") is not None
+                and float(pt["v"]) > 0
+                and pt.get("period", "") >= six_mo_cutoff
+            ],
             key=lambda x: x.get("period", ""),
         )
         pe_values = [round(float(pt["v"]), 2) for pt in pe_raw]
         pe_dates = [pt["period"][:7] for pt in pe_raw]  # YYYY-MM
 
-        # Build 200x200 SVG polyline for P/E chart
+        # Build 200x200 SVG polyline for 6M P/E chart
         pe_svg_points = ""
         pe_min_raw, pe_max_raw = 0.0, 0.0
         pe_d_start, pe_d_mid, pe_d_end = "N/A", "", "N/A"
@@ -863,7 +869,7 @@ def build_industry_grouped_grid(items):
                     <div class="chart-col">
                         <div class="pe-chart-wrap square-chart-wrap">
                             <svg class="pe-svg" data-values="{pe_values_json}" data-dates="{pe_dates_json}" data-min="{item['pe_min_raw']}" data-max="{item['pe_max_raw']}" viewBox="0 0 200 200" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display:block; cursor:crosshair; touch-action:none;">
-                                <text x="6" y="13" fill="#c084fc" font-size="8.5" font-family="monospace" font-weight="bold">P/E Ratio</text>
+                                <text x="6" y="13" fill="#c084fc" font-size="8.5" font-family="monospace" font-weight="bold">6M P/E</text>
                                 <line x1="0" y1="50" x2="200" y2="50" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
                                 <line x1="0" y1="100" x2="200" y2="100" stroke="rgba(255,255,255,0.20)" stroke-dasharray="2,2"/>
                                 <line x1="0" y1="150" x2="200" y2="150" stroke="rgba(255,255,255,0.14)" stroke-dasharray="2,2"/>
@@ -955,7 +961,7 @@ def build_industry_grouped_grid(items):
                         </tbody>
                     </table>
 
-                    <!-- RIGHT: Historical P/E Ratio Chart -->
+                    <!-- RIGHT: 6-Month P/E Ratio Chart -->
                     {pe_col_html}
                 </div>
 
@@ -1281,7 +1287,7 @@ tr:nth-child(even) { background-color: var(--bg-row-alt); }
 .month-pill.m-shade-3 { background-color: rgba(250,204,21,0.25); color: #facc15; border: 1px solid rgba(250,204,21,0.4); }
 .month-pill.m-shade-4 { background-color: rgba(251,146,60,0.25); color: #fb923c; border: 1px solid rgba(251,146,60,0.4); }
 
-/* 3-Column Bottom Cards: [6M Price Chart] [Stats Table] [P/E Ratio Chart] */
+/* 3-Column Bottom Cards: [6M Price Chart] [Stats Table] [6M P/E Ratio Chart] */
 .four-column-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(560px, 1fr));
@@ -1952,12 +1958,12 @@ html_content = f"""<!DOCTYPE html>
         </div>
     </div>
 
-    <!-- Section 5: Industry-Grouped Square Chart + Stats Table + P/E Chart Grid -->
+    <!-- Section 5: Industry-Grouped Square Chart + Stats Table + 6M P/E Chart Grid -->
     <div class="section-title" style="margin-top:14px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-        <span>🏭 Industry-Grouped 6-Month Price, Stats &amp; P/E History (Synchronized Group Crosshairs)</span>
+        <span>🏭 Industry-Grouped 6-Month Price, Stats &amp; 6M P/E History (Synchronized Group Crosshairs)</span>
         <span style="font-size:0.68rem; font-weight:normal; color:var(--text-muted); background:var(--bg-card); padding:3px 8px; border-radius:4px; border:1px solid var(--border-color);">
             <span style="color:var(--accent-yellow); font-weight:bold;">-- -</span> Yellow Dotted Line: 30D Moving Avg &nbsp;|&nbsp;
-            <span style="color:#c084fc; font-weight:bold;">—</span> Purple Line: Quarterly P/E Ratio &nbsp;|&nbsp;
+            <span style="color:#c084fc; font-weight:bold;">—</span> Purple Line: 6M P/E Ratio &nbsp;|&nbsp;
             <span style="color:#4ade80; font-weight:bold;">Green Header:</span> &ge;-5% Peak or Group Leader
         </span>
     </div>
